@@ -92,7 +92,8 @@ public sealed partial class Simulation
 public sealed partial class Simulation
 {
     /// <summary>180Â° turn on the taxiway (escape from a head-on standoff), then continue to the same destination.</summary>
-    public void TurnAround(Aircraft ac)
+    /// <param name="auto">the pilot resolves a standoff on his own – no penalty for the controller</param>
+    public void TurnAround(Aircraft ac, bool auto = false)
     {
         var (start, prev) = GraphStart(ac);
         if (prev < 0 || start < 0) { Sys("Wenden an dieser Stelle nicht möglich.", MsgKind.Warning); return; }
@@ -102,7 +103,7 @@ public sealed partial class Simulation
         if (route == null) { Sys("Nach dem Wenden keine Route zum Ziel gefunden.", MsgKind.Warning); return; }
         ApplyRoute(ac, route);
         ac.Speed = 0;
-        Score -= 5;
+        if (!auto) Score -= 5;
         string via = route.Via.Length > 0 ? $", then via {route.Via}" : "";
         Atc(ac, $"turn around{via}", $"make a one eighty{(route.Via.Length > 0 ? ", then via " + Phrase.Taxiways(route.Via) : "")}");
         Readback(ac, "Turning around", "Turning around");
@@ -187,7 +188,7 @@ public sealed partial class Simulation
         {
             // no way past it – turn around on the spot
             var (start, prev) = GraphStart(ac);
-            if (start >= 0 && prev >= 0 && Clear(route = Plan((prev, start)))) { TurnAround(ac); ac.AutoReroutes++; ac.BlockedSince = -1; ac.BlockReported = false; }
+            if (start >= 0 && prev >= 0 && Clear(route = Plan((prev, start)))) { TurnAround(ac, auto: true); ac.AutoReroutes++; ac.BlockedSince = -1; ac.BlockReported = false; }
             return;   // otherwise the controller has to solve it
         }
         ApplyRoute(ac, route!);

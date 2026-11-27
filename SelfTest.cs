@@ -13,6 +13,7 @@ public static class SelfTest
         int minutes = args.Length > 2 ? int.Parse(args[2]) : 60;
         int seed = args.Length > 3 && int.TryParse(args[3], out int sd) ? sd : 7;
 
+        Console.WriteLine($"TowerSim {Ui.Version}");
         var db = AirportDatabase.LoadAsync(Console.WriteLine).GetAwaiter().GetResult();
         Console.WriteLine($"Airports: {db.Airports.Count}");
         var apt = db.Airports.First(a => a.Code.Equals(icao, StringComparison.OrdinalIgnoreCase));

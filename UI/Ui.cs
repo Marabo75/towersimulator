@@ -10,6 +10,21 @@ public static class Ui
     static int[]? _codepoints;
     static string? _sans, _mono;
 
+    /// <summary>"0.2.0 (e3d8205)" – version from the csproj, plus the git commit when the SDK embedded it.</summary>
+    public static readonly string Version = BuildVersion();
+
+    static string BuildVersion()
+    {
+        var asm = typeof(Ui).Assembly;
+        string info = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+            ?? asm.GetName().Version?.ToString(3) ?? "?";
+        int plus = info.IndexOf('+');
+        if (plus < 0) return info;
+        string sha = info[(plus + 1)..];
+        return $"{info[..plus]} ({sha[..Math.Min(7, sha.Length)]})";
+    }
+
     public static readonly Color Bg = new(18, 22, 28, 255);
     public static readonly Color Panel = new(26, 31, 39, 255);
     public static readonly Color PanelHi = new(36, 43, 54, 255);
