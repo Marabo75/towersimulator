@@ -164,9 +164,12 @@ public sealed class WorldMapScreen
         if (_selected != null) DrawInfo(infoRect);
 
         Ui.Text("Mausrad: Zoom  ·  Ziehen: Verschieben  ·  Klick: Flughafen wählen  ·  Tippen: Suche (ICAO/IATA/Stadt)", 16, H - 26, 14, Ui.Text2);
-        Ui.Text("Daten: OurAirports · OpenStreetMap-Mitwirkende (ODbL) · Natural Earth · NOAA AWC", W - 470, H - 26, 13, Ui.Alpha(Ui.Text2, 0.7f));
+        string credits = "Daten: OurAirports · OpenStreetMap-Mitwirkende (ODbL) · Natural Earth · NOAA AWC";
         string ver = "TowerSim " + Ui.Version;
-        Ui.Text(ver, W - 16 - Ui.Measure(ver, 13).X, H - 46, 13, Ui.Alpha(Ui.Text2, 0.7f));
+        float cw = Ui.Measure(credits, 13).X, vw = Ui.Measure(ver, 13).X;
+        Raylib.DrawRectangleRec(new Rectangle(W - 24 - MathF.Max(cw, vw), H - 50, MathF.Max(cw, vw) + 24, 50), new Color(10, 14, 20, 200));
+        Ui.Text(credits, W - 16 - cw, H - 26, 13, Ui.Alpha(Ui.Text2, 0.7f));
+        Ui.Text(ver, W - 16 - vw, H - 46, 13, Ui.Alpha(Ui.Text2, 0.7f));
     }
 
     void DrawGraticule(int W, int H)
