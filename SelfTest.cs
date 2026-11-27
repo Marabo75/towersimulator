@@ -52,6 +52,7 @@ public static class SelfTest
         var auto = new Dictionary<Aircraft, double>();
         int logged = 0;
         RadioMsg? lastMsg = null;
+        int pushCmds = 0;
         sw.Restart();
         for (double t = 0; t < minutes * 60; t += 0.5)
         {
@@ -60,6 +61,12 @@ public static class SelfTest
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
                 if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && ac.Id > ac.Blocker.Id && sim.T - ac.LastReroute > 60) { ac.LastReroute = sim.T; Do(sim, ac, "Wende"); }
+                // stuck pushbacks: take them back onto the stand (the player's tools for apron standoffs)
+                if (ac.Phase == Phase.Pushback && !ac.Returning && ac.Blocker != null && ac.Speed < 0.1f && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 90)
+                {
+                    if (ac.S < 0.5f) Do(sim, ac, "Pushback abbrechen"); else Do(sim, ac, "Zurück auf Position");
+                    pushCmds++;
+                }
                 if (ac.Request == Req.None || ac.Standby) continue;
                 if (!auto.TryGetValue(ac, out double since) || since > sim.T) { auto[ac] = sim.T; continue; }
                 if (sim.T - since < 4) continue;
@@ -95,6 +102,7 @@ public static class SelfTest
             }
         }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
+        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}");
         var byPhase = sim.Traffic.GroupBy(a => a.Phase).Select(g => $"{g.Key}:{g.Count()}");
         Console.WriteLine("Remaining: " + string.Join(" ", byPhase));
         var seenCycles = new HashSet<Aircraft>();

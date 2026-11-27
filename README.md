@@ -42,7 +42,7 @@ dann „Tower übernehmen“ oder Enter.
 | Klick auf Flugzeug oder Flugstreifen | auswählen |
 | Tab | nächstes Flugzeug mit offener Anfrage |
 | Enter | empfohlene Anweisung (blau hervorgehoben) |
-| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende) |
+| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende) |
 | Strg+Klick auf Rollweg | Wegpunkt für die Rollroute setzen (Vorschau in Magenta), Rücktaste entfernt |
 | Mausrad / Ziehen | Zoom / Verschieben |
 | Leertaste, 1–4 | Pause, Zeitraffer 1×/2×/4×/8× |
@@ -59,7 +59,7 @@ Rechts unten legst du pro Pistenrichtung fest, ob dort gelandet (ARR) und/oder g
 - Ankünfte melden sich etwa 10 NM vor der Schwelle auf dem ILS. Ohne Landefreigabe starten sie bei 0,35 NM durch, ebenso bei belegter Piste.
 - Nach der Landung wählt der Pilot einen Abrollweg passend zu Bremsweg und Lage der Parkposition. Du kannst einen bestimmten Abrollweg vorgeben.
 - Rollrouten folgen dem echten Rollwegnetz, ohne Wenden auf der Rollbahn. Gegenverkehr wird umgangen, Haltepunkte vor Pisten werden automatisch erkannt, und für jede Pistenkreuzung braucht es eine Freigabe.
-- Abflüge: Pushback (die Bodencrew wartet auf querenden Verkehr), Rollen zum Rollhalt, „ready for departure“, Line-up/Start und anschließend die Übergabe an Departure.
+- Abflüge: Pushback (die Bodencrew wartet auf querenden Verkehr; ein noch nicht begonnener Pushback lässt sich abbrechen, ein steckengebliebener zurück auf die Position ziehen), Rollen zum Rollhalt, „ready for departure“, Line-up/Start und anschließend die Übergabe an Departure.
 - Strafpunkte gibt es für Durchstarten, Startfreigabe bei belegter Piste oder Anflug unter 2 NM, Pistenkreuzung trotz Verkehr, unterschrittene Wirbelschleppenstaffelung (ICAO-Zeiten), Kollisionen, vergessene Übergaben und lange unbeantwortete Anfragen.
 - Turnarounds: Gelandete Flugzeuge werden nach einiger Zeit am selben Stand zu Abflügen.
 

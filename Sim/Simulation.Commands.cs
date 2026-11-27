@@ -174,6 +174,10 @@ public sealed partial class Simulation
                 if (ac.Request == Req.Pushback && !ac.Standby) c.Add(new Cmd("Standby", "S", () => StandbyCmd(ac)));
                 break;
             case Phase.Pushback:
+                if (!ac.Returning && ac.S < 0.5f)
+                    c.Add(new Cmd("Pushback abbrechen", "B", () => CancelPushback(ac)));
+                else if (!ac.Returning && ac.Speed < 0.2f && ac.Stand != null)
+                    c.Add(new Cmd($"Zurück auf Position {ac.Stand.Ref}", "V", () => ReturnToStand(ac)));
                 AddHold(ac, c);
                 break;
             case Phase.ReadyTaxi:
@@ -338,6 +342,50 @@ public sealed partial class Simulation
         Readback(ac, $"Pushback and start-up approved, facing {facing}", $"Push back and start up approved, facing {facing}");
     }
 
+    /// <summary>Approved push that has not started moving yet: stay on the stand and ask again later.</summary>
+    void CancelPushback(Aircraft ac)
+    {
+        if (ac.Phase != Phase.Pushback || ac.S >= 0.5f || ac.Stand == null) return;
+        BackOnStand(ac);
+        Atc(ac, "cancel pushback, remain on stand, I'll call you back", "cancel push back, remain on stand, I'll call you back");
+        Readback(ac, "Cancel pushback, remaining on stand", "Cancel push back, remaining on stand");
+    }
+
+    /// <summary>Push stuck half-way: the tug pulls the aircraft forward back onto its stand along the same path.</summary>
+    void ReturnToStand(Aircraft ac)
+    {
+        var r = ac.Route;
+        if (ac.Phase != Phase.Pushback || r == null || ac.Stand == null) return;
+        var pts = new List<Vector2> { ac.Pos };
+        var ids = new List<int> { -1 };
+        for (int i = r.Pts.Count - 1; i >= 0; i--)
+            if (r.Cum[i] < ac.S - 0.5f) { pts.Add(r.Pts[i]); ids.Add(r.NodeIds[i]); }
+        if (pts.Count < 2) { BackOnStand(ac); return; }
+        var back = GroundRoute.Build(L, pts, ids, null);
+        for (int i = 0; i < back.SegCap.Length; i++) back.SegCap[i] = 1.6f;
+        back.Holds.Clear();
+        ac.Route = back; ac.S = 0; ac.Speed = 0;
+        ac.Reverse = false;        // the nose points to the stand – it moves nose first
+        ac.Returning = true;
+        ac.HoldPos = false;
+        ac.PlannedOut = null;
+        Atc(ac, $"pull forward onto stand {ac.Stand.Ref}", $"pull forward onto stand {Phrase.Spell(ac.Stand.Ref)}");
+        Readback(ac, $"Pulling forward onto stand {ac.Stand.Ref}", $"Pulling forward onto stand {Phrase.Spell(ac.Stand.Ref)}");
+    }
+
+    /// <summary>Aircraft is (again) parked on its stand, waiting to request the next pushback.</summary>
+    void BackOnStand(Aircraft ac)
+    {
+        ac.Route = null; ac.S = 0; ac.Speed = 0;
+        ac.Reverse = false; ac.Returning = false; ac.HoldPos = false;
+        ac.PlannedOut = null; ac.Blocker = null; ac.FlowWaitFor = null; ac.BlockedSince = -1;
+        ac.Phase = Phase.AtStand;
+        ac.Pos = ac.Stand!.P; ac.Heading = ac.Stand.Heading;
+        ac.Stand.Occupant = ac;
+        ac.ClearRequest();
+        ac.Timer = T + 90 + Rng.Next(0, 60);
+    }
+
     void TaxiToRunway(Aircraft ac, RunwayEnd end)
     {
         var route = PlanToRunway(ac, end);
@@ -484,7 +532,7 @@ public sealed partial class Simulation
             Phase.TaxiIn => ac.HoldPos ? "Hält Position" : ac.Request == Req.Crossing ? "Wartet: Pistenkreuzung" : $"Rollt zu {ac.Stand?.Ref}",
             Phase.Parked => "Geparkt",
             Phase.AtStand => ac.Request == Req.Pushback ? "Pushback angefragt" : "Am Stand",
-            Phase.Pushback => T < ac.Timer ? "Pushback – Triebwerksstart" : "Pushback",
+            Phase.Pushback => ac.Returning ? "Wird auf Position gezogen" : T < ac.Timer ? "Pushback – Triebwerksstart" : "Pushback",
             Phase.ReadyTaxi => ac.Request == Req.Taxi ? "Rollbereit" : "Startet Triebwerke",
             Phase.TaxiOut => ac.HoldPos ? "Hält Position" :
                 ac.Request == Req.Crossing ? "Wartet: Pistenkreuzung" :

@@ -532,8 +532,8 @@ public sealed partial class Simulation
         float tstop = TrafficStop(ac, MathF.Min(look, 260));
         if (tstop < float.MaxValue) stopS = MathF.Min(stopS, ac.S + tstop);
         ac.FlowWaitFor = null;
-        if (ac.Phase == Phase.Pushback && ac.S < 0.5f && !PushClear(ac)) stopS = ac.S;
-        if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Vacated || (ac.Phase == Phase.Pushback && ac.S < 0.5f))
+        if (ac.Phase == Phase.Pushback && ac.S < 0.5f && !ac.Returning && !PushClear(ac)) stopS = ac.S;
+        if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Vacated || (ac.Phase == Phase.Pushback && ac.S < 0.5f && !ac.Returning))
         {
             float fs = FlowStop(ac);
             if (fs < float.MaxValue && ac.Phase == Phase.Pushback) stopS = ac.S;   // never stop half-way through a push: wait at the stand
@@ -635,6 +635,10 @@ public sealed partial class Simulation
     {
         switch (ac.Phase)
         {
+            case Phase.Pushback when ac.Returning && ac.Stand != null:
+                BackOnStand(ac);
+                Pilot(ac, $"{ac.Callsign}, back on stand {ac.Stand.Ref}", $"{ac.Spoken}, back on stand", 0.5);
+                break;
             case Phase.Pushback:
                 ac.Route = null;
                 ac.Reverse = false;

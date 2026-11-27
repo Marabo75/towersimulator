@@ -54,6 +54,7 @@ public sealed class Aircraft
     public double BlockedSince = -1;
     public bool BlockReported;
     public double LastReroute = -1e9, LastExitCheck = -1e9;
+    public bool Returning;     // pushback reversed: being pulled forward back onto the stand
     public int AutoReroutes;   // automatic detours / turn-arounds so far (capped, then the controller has to help)
     /// <summary>Expected taxi route after the pushback – announced to the head-on avoidance before the clearance exists.</summary>
     public GroundRoute? PlannedOut;
