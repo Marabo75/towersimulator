@@ -69,14 +69,14 @@ public static class SelfTest
                 {
                     case Req.Departure:
                         if (r != null && ac.Blocker == null && sim.RunwayBlocker(r, ac) == null && sim.RunwayAssigned(r, ac) == null &&
-                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 2.6f * Geo.Nm))
+                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm))   // line-up + roll take ~90 s
                             Do(sim, ac, "Startfreigabe");
                         else auto[ac] = sim.T;
                         break;
                     case Req.Crossing:
                         var h = sim.NextHold(ac);
-                        if (h != null && !sim.Traffic.Any(o => (o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < 2.5f * Geo.Nm) ||
-                                                              ((o.Phase is Phase.TakeoffRoll or Phase.Landing) && o.Rwy?.Rwy == h.Rwy)))
+                        if (h != null && sim.CrossingConflict(ac, h) == null &&
+                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < 2.5f * Geo.Nm))
                             Do(sim, ac, "kreuzen");
                         else auto[ac] = sim.T;
                         break;

@@ -301,18 +301,21 @@ public sealed partial class Simulation
         var side = new Vector2(-end.Dir.Y, end.Dir.X);
         float goalSide = MathF.Sign(Vector2.Dot(goal - end.Threshold, side));
         RunwayExit? best = null; float bestScore = float.MaxValue;
-        RunwayExit? farthest = null; float farD = -1;
+        RunwayExit? farthest = null; float farScore = float.MinValue;
         foreach (var x in end.Rwy.Exits)
         {
             float dot = Vector2.Dot(x.Out, end.Dir);
             if (dot < -0.25f) continue;
             float d = end.AlongFromStart(L.Nodes[x.Node].P) - alongTd;
             if (d < 60) continue;
-            if (ExitClearPath(ac, x) == null) continue;
+            var xp = ExitClearPath(ac, x);
+            if (xp == null) continue;
+            // the pilot avoids exits where somebody is standing or coming the other way (the controller's choice is obeyed)
+            bool occupied = ExitOccupied(ac, xp);
             float ang = MathF.Acos(Math.Clamp(dot, -1, 1)) * 180 / MathF.PI;
             float vex = ang <= 40 ? 12 : ang <= 65 ? 7 : 4.5f;
             bool rightSide = MathF.Sign(Vector2.Dot(x.Out, side)) == goalSide;
-            if (d > farD && rightSide) { farD = d; farthest = x; }
+            if (rightSide && d - (occupied ? 10000 : 0) > farScore) { farScore = d - (occupied ? 10000 : 0); farthest = x; }
             if (prefer != null && x.Name == prefer)
             {
                 if (d >= (v * v - vex * vex) / (2 * 2.6f)) return x;
@@ -320,7 +323,7 @@ public sealed partial class Simulation
             }
             float need = (v * v - vex * vex) / (2 * 1.5f);
             if (d < need) continue;
-            float score = d + (rightSide ? 0 : 1500) + (x.Name.Length == 0 ? 150 : 0);
+            float score = d + (rightSide ? 0 : 1500) + (x.Name.Length == 0 ? 150 : 0) + (occupied ? 3000 : 0);
             if (score < bestScore) { bestScore = score; best = x; }
         }
         if (prefer != null && best != null)
@@ -348,6 +351,47 @@ public sealed partial class Simulation
         return path;
     }
 
+    /// <summary>During the rollout: the planned exit got blocked -> take another one that is still reachable.</summary>
+    void ReconsiderExit(Aircraft ac)
+    {
+        if (ac.Vacated || ac.Exit == null || ac.ExitReq != null || T - ac.LastExitCheck < 1) return;
+        ac.LastExitCheck = T;
+        var end = ac.Rwy!;
+        float along = end.AlongFromStart(ac.Pos);
+        if (end.AlongFromStart(L.Nodes[ac.Exit.Node].P) - along < 60) return;   // already turning off
+        var cur = ExitClearPath(ac, ac.Exit);
+        if (cur == null || !ExitOccupied(ac, cur)) return;
+        var x = ChooseExit(ac, along, ac.Speed, null);
+        if (x == null || x == ac.Exit) return;
+        var xp = ExitClearPath(ac, x);
+        if (xp == null || ExitOccupied(ac, xp)) return;
+        ac.Exit = x;
+        var (pts, ids) = ExitPath(ac, x);
+        ac.Route = GroundRoute.Build(L, pts, ids, null, rollout: true);
+        ac.S = 0;
+        if (ac.TaxiInClr) ExtendToStand(ac);
+    }
+
+    /// <summary>Somebody stands on the exit path, or taxis on it towards the runway.</summary>
+    bool ExitOccupied(Aircraft ac, List<int> path)
+    {
+        foreach (var b in Traffic)
+        {
+            if (b == ac || !b.IsGround || b.Phase is Phase.Gone or Phase.TakeoffRoll) continue;
+            bool atStand = b.Phase is Phase.Parked or Phase.AtStand;
+            float rr = (ac.Type.Radius + b.Type.Radius * (atStand ? 0.7f : 1f)) * 0.85f + 2;
+            for (int i = 1; i < path.Count; i++)
+            {
+                var pa = L.Nodes[path[i - 1]].P; var pb = L.Nodes[path[i]].P;
+                if (Geo.DistPointSeg(b.Pos, pa, pb, out _) >= rr) continue;
+                if (!b.Moving || b.Route == null) return true;
+                var seg = pb - pa;
+                if (seg.LengthSquared() > 0.01f && Vector2.Dot(b.Route.DirAt(b.S), Vector2.Normalize(seg)) < 0.3f) return true;
+            }
+        }
+        return false;
+    }
+
     (List<Vector2> pts, List<int> ids) ExitPath(Aircraft ac, RunwayExit? exit)
     {
         var end = ac.Rwy!;
@@ -365,6 +409,7 @@ public sealed partial class Simulation
 
     void UpdateLanding(Aircraft ac, float dt)
     {
+        ReconsiderExit(ac);
         UpdateGround(ac, dt);
         if (!ac.Vacated && !ac.Rwy!.Rwy.InZone(ac.Pos, ac.Rwy.Rwy.HoldDist + 5, 60))
         {

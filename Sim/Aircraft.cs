@@ -53,7 +53,7 @@ public sealed class Aircraft
     public Aircraft? Blocker, FlowWaitFor;
     public double BlockedSince = -1;
     public bool BlockReported;
-    public double LastReroute = -1e9;
+    public double LastReroute = -1e9, LastExitCheck = -1e9;
 
     public bool IsGround => Phase is not (Phase.Final or Phase.Airborne or Phase.GoAround or Phase.Gone);
     public bool Airborne => !IsGround;

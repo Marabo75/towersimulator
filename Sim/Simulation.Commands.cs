@@ -373,6 +373,27 @@ public sealed partial class Simulation
         Atc(ac, "standby", "standby");
     }
 
+    /// <summary>
+    /// Fast traffic on the runway that has not yet passed the crossing point (crossing behind it is fine),
+    /// or an aircraft cleared for take-off that has not started rolling yet.
+    /// </summary>
+    public Aircraft? CrossingConflict(Aircraft ac, RouteHold h)
+    {
+        var r = h.Rwy;
+        var cross = ac.Route?.PointAt(h.S) ?? ac.Pos;
+        foreach (var o in Traffic)
+        {
+            if (o == ac || o.Rwy?.Rwy != r) continue;
+            if (o.TakeoffClr && o.Phase is Phase.LinedUp or Phase.TaxiOut) return o;
+            if (o.Phase == Phase.TakeoffRoll || (o.Phase == Phase.Landing && o.SpeedKt > 40))
+            {
+                float margin = o.Type.LengthM * 0.5f + ac.Type.SpanM * 0.5f + 30;
+                if (o.Rwy.AlongFromStart(cross) > o.Rwy.AlongFromStart(o.Pos) - margin) return o;
+            }
+        }
+        return null;
+    }
+
     void CrossRunway(Aircraft ac)
     {
         var h = NextHold(ac);
@@ -381,7 +402,7 @@ public sealed partial class Simulation
         if (ac.Request == Req.Crossing) ac.ClearRequest();
         var r = h.Rwy;
         var arr = ArrivalWithin(r, 1.5f);
-        var roll = Traffic.FirstOrDefault(o => o != ac && (o.Phase == Phase.TakeoffRoll || (o.Phase == Phase.Landing && o.SpeedKt > 40) || (o.TakeoffClr && o.Phase is Phase.LinedUp or Phase.TaxiOut)) && o.Rwy?.Rwy == r);
+        var roll = CrossingConflict(ac, h);
         if (arr != null) Penalty(40, $"Pistenkreuzung freigegeben, obwohl {arr.Callsign} im Endanflug ist", ac);
         else if (roll != null) Penalty(40, $"Pistenkreuzung freigegeben während {roll.Callsign} auf der Piste rollt", ac);
         Atc(ac, $"cross runway {r.Name}", $"cross runway {Phrase.Runway(r.E1.Ident).Replace("runway ", "")}");
