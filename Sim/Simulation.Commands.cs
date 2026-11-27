@@ -1,0 +1,477 @@
+using System.Numerics;
+
+namespace TowerSim;
+
+public sealed partial class Simulation
+{
+    // ------------------------------------------------------------------ route planning
+
+    (int start, int prev) GraphStart(Aircraft ac)
+    {
+        var r = ac.Route;
+        if (r != null && ac.S < r.Length - 1)
+        {
+            int j = -1;
+            for (int i = 0; i < r.Pts.Count; i++)
+                if (r.Cum[i] > ac.S + 1 && r.NodeIds[i] >= 0) { j = i; break; }
+            if (j >= 0)
+            {
+                int prev = -1;
+                for (int k = j - 1; k >= 0; k--) if (r.NodeIds[k] >= 0) { prev = r.NodeIds[k]; break; }
+                if (ac.Reverse) return (ac.AtNode, ac.BehindNode);
+                return (r.NodeIds[j], prev);
+            }
+        }
+        if (ac.AtNode >= 0) return (ac.AtNode, ac.BehindNode);
+        return (L.NearestNode(ac.Pos, n => n.OnRunway == null), -1);
+    }
+
+    /// <summary>Penalty for edges that other taxiing aircraft use in the opposite direction.</summary>
+    Func<int, int, float> FlowCost(Aircraft me)
+    {
+        var used = new HashSet<int>();
+        var blocked = new HashSet<int>();
+        foreach (var o in Traffic)
+        {
+            if (o == me || !o.IsGround) continue;
+            if (o.Phase is Phase.Parked or Phase.AtStand || (o.Phase == Phase.Pushback && o.S < 0.5f))
+            {
+                // edges passing too close to a parked aircraft
+                float rr = (me.Type.Radius + o.Type.Radius * 0.7f) * 0.85f + 2;
+                foreach (var e in L.Edges)
+                {
+                    if (e.Stand != null && e.Stand == me.Stand) continue;
+                    var pa = L.Nodes[e.A].P; var pb = L.Nodes[e.B].P;
+                    if (MathF.Min(pa.X, pb.X) - rr > o.Pos.X || MathF.Max(pa.X, pb.X) + rr < o.Pos.X ||
+                        MathF.Min(pa.Y, pb.Y) - rr > o.Pos.Y || MathF.Max(pa.Y, pb.Y) + rr < o.Pos.Y) continue;
+                    if (Geo.DistPointSeg(o.Pos, pa, pb, out _) < rr) blocked.Add(e.Id);
+                }
+                continue;
+            }
+            if (o.Route == null) continue;
+            var r = o.Route;
+            for (int i = r.SegIndex(o.S); i + 1 < r.Pts.Count; i++)
+            {
+                int a = r.NodeIds[i], b = r.NodeIds[i + 1];
+                int e = L.EdgeBetween(a, b);
+                if (e >= 0) used.Add(e * 2 + (a == L.Edges[e].A ? 0 : 1));
+            }
+        }
+        return (ei, from) => (used.Contains(ei * 2 + (from == L.Edges[ei].A ? 1 : 0)) ? 700 : 0) + (blocked.Contains(ei) ? 3000 : 0);
+    }
+
+    HashSet<Runway> ArrRunways() => ArrEnds.Select(e => e.Rwy).ToHashSet();
+
+    public GroundRoute? PlanToRunway(Aircraft ac, RunwayEnd end, (int, int)? from = null)
+    {
+        var (start, prev) = from ?? GraphStart(ac);
+        if (start < 0) return null;
+        var path = Router.FindVia(L, start, prev, ac.Via, EntryCost(end), new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() });
+        if (path == null && prev >= 0) { path = Router.FindVia(L, start, -1, ac.Via, EntryCost(end), new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() }); if (path != null) prev = -1; }
+        if (path == null) return null;
+        var pts = new List<Vector2> { ac.Pos };
+        var ids = new List<int> { -1 };
+        foreach (int n in path) { pts.Add(L.Nodes[n].P); ids.Add(n); }
+        var entry = L.Nodes[path[^1]].P;
+        pts.Add(entry + end.Dir * 45); ids.Add(-1);
+        var route = GroundRoute.Build(L, pts, ids, end.Rwy);
+        route.StartPrev = prev;
+        if (!route.Holds.Any(h => h.LineUp))
+        {
+            int idx = pts.Count - 2;
+            route.Holds.Add(new RouteHold { Rwy = end.Rwy, LineUp = true, S = MathF.Max(0, route.Cum[Math.Min(idx, route.Cum.Length - 1)] - (end.Rwy.Width / 2 + 40)) });
+            route.Holds.Sort((a, b) => a.S.CompareTo(b.S));
+        }
+        route.EndNode = path[^1];
+        return route;
+    }
+
+    public GroundRoute? PlanToStand(Aircraft ac, (int, int)? from = null)
+    {
+        if (ac.Stand == null) return null;
+        var (start, prev) = from ?? GraphStart(ac);
+        if (start < 0) return null;
+        var path = Router.FindVia(L, start, prev, ac.Via, n => n == ac.Stand.Node ? 0 : null, new Router.Options { AllowStand1 = ac.Stand, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() });
+        if (path == null && prev >= 0) { path = Router.FindVia(L, start, -1, ac.Via, n => n == ac.Stand.Node ? 0 : null, new Router.Options { AllowStand1 = ac.Stand, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() }); if (path != null) prev = -1; }
+        if (path == null) return null;
+        var pts = new List<Vector2> { ac.Pos };
+        var ids = new List<int> { -1 };
+        foreach (int n in path) { pts.Add(L.Nodes[n].P); ids.Add(n); }
+        var rt = GroundRoute.Build(L, pts, ids, null);
+        rt.StartPrev = prev;
+        return rt;
+    }
+
+    /// <summary>Route that the primary taxi command would issue (for the preview on the map).</summary>
+    public GroundRoute? PreviewRoute(Aircraft ac)
+    {
+        switch (ac.Phase)
+        {
+            case Phase.ReadyTaxi:
+                return ac.Rwy != null ? PlanToRunway(ac, ac.Rwy) : null;
+            case Phase.TaxiOut:
+                return ac.Via.Count > 0 && ac.Rwy != null ? PlanToRunway(ac, ac.Rwy) : null;
+            case Phase.Vacated:
+                return PlanToStand(ac);
+            case Phase.TaxiIn:
+                return ac.Via.Count > 0 ? PlanToStand(ac) : null;
+        }
+        return null;
+    }
+
+    void ApplyRoute(Aircraft ac, GroundRoute route)
+    {
+        var old = ac.Route;
+        if (old != null)
+        {
+            foreach (var h in route.Holds)
+            {
+                var hp = route.PointAt(h.S);
+                if (old.Holds.Any(o => o.Cleared && o.Rwy == h.Rwy && Vector2.Distance(old.PointAt(o.S), hp) < 40)) h.Cleared = true;
+            }
+        }
+        ac.Route = route;
+        ac.S = 0;
+        ac.Reverse = false;
+        ac.HoldPos = false;
+        ac.Via.Clear();
+    }
+
+    // ------------------------------------------------------------------ commands for the UI
+
+    public List<Cmd> Commands(Aircraft ac)
+    {
+        var c = new List<Cmd>();
+        if (ac.Collided) return c;
+        switch (ac.Phase)
+        {
+            case Phase.Final:
+                if (!ac.LandClr) c.Add(new Cmd($"Landefreigabe {ac.Rwy!.Ident}", "L", () => ClearLanding(ac), true));
+                if (!ac.LandClr && !ac.Standby) c.Add(new Cmd("Anflug fortsetzen", "S", () => ContinueApproach(ac)));
+                c.Add(new Cmd("Durchstarten!", "G", () => GoAroundCmd(ac), false, true));
+                if (ac.Stand != null && !ac.TaxiInClr) c.Add(new Cmd($"Nach Landung: Rollen zu {ac.Stand.Ref}", "X", () => TaxiToStand(ac)));
+                foreach (var x in ExitsAhead(ac).Take(6))
+                    c.Add(new Cmd($"Abrollen via {x.Name}{(ac.ExitReq == x.Name ? "  (gewählt)" : "")}", "", () => VacateVia(ac, x.Name)));
+                break;
+            case Phase.Landing:
+                if (ac.Stand != null && !ac.TaxiInClr) c.Add(new Cmd($"Rollen zu Position {ac.Stand.Ref}", "X", () => TaxiToStand(ac), true));
+                if (ac.SpeedKt > 30)
+                    foreach (var x in ExitsAhead(ac).Take(5))
+                        c.Add(new Cmd($"Abrollen via {x.Name}", "", () => VacateVia(ac, x.Name)));
+                break;
+            case Phase.Vacated:
+                c.Add(new Cmd($"Rollen zu Position {ac.Stand?.Ref ?? "?"}", "X", () => TaxiToStand(ac), true));
+                c.Add(new Cmd("Standby", "S", () => StandbyCmd(ac)));
+                AddCrossing(ac, c);
+                break;
+            case Phase.TaxiIn:
+                AddCrossing(ac, c);
+                AddHold(ac, c);
+                if (ac.Via.Count > 0) c.Add(new Cmd("Neue Route (über Wegpunkte)", "N", () => TaxiToStand(ac), true));
+                break;
+            case Phase.AtStand:
+                c.Add(new Cmd("Pushback genehmigt", "P", () => ApprovePushback(ac), ac.Request == Req.Pushback));
+                if (ac.Request == Req.Pushback && !ac.Standby) c.Add(new Cmd("Standby", "S", () => StandbyCmd(ac)));
+                break;
+            case Phase.Pushback:
+                AddHold(ac, c);
+                break;
+            case Phase.ReadyTaxi:
+                foreach (var e in DepEnds)
+                    c.Add(new Cmd($"Rollen zum Rollhalt {e.Ident}", e == ac.Rwy ? "X" : "", () => TaxiToRunway(ac, e), e == ac.Rwy));
+                if (ac.Request != Req.None && !ac.Standby) c.Add(new Cmd("Standby", "S", () => StandbyCmd(ac)));
+                break;
+            case Phase.TaxiOut:
+                {
+                    var next = NextHold(ac);
+                    if (next != null && next.LineUp)
+                    {
+                        if (!ac.TakeoffClr) c.Add(new Cmd($"Startfreigabe {ac.Rwy!.Ident}", "T", () => ClearTakeoff(ac), ac.Request == Req.Departure));
+                        if (!ac.LineUpClr && !ac.TakeoffClr) c.Add(new Cmd($"Aufrollen und warten {ac.Rwy!.Ident}", "U", () => LineUp(ac)));
+                        if (ac.Request == Req.Departure && !ac.Standby) c.Add(new Cmd("Halten vor der Piste (Standby)", "S", () => StandbyCmd(ac)));
+                    }
+                    else if (ac.TakeoffClr && ac.Rwy != null)
+                        c.Add(new Cmd("Startfreigabe widerrufen", "A", () => CancelTakeoff(ac), false, true));
+                    AddCrossing(ac, c);
+                    AddHold(ac, c);
+                    if (ac.Via.Count > 0) c.Add(new Cmd("Neue Route (über Wegpunkte)", "N", () => TaxiToRunway(ac, ac.Rwy!), true));
+                    foreach (var e in DepEnds.Where(e => e != ac.Rwy))
+                        c.Add(new Cmd($"Umplanen auf Piste {e.Ident}", "", () => TaxiToRunway(ac, e)));
+                    break;
+                }
+            case Phase.LinedUp:
+                if (!ac.TakeoffClr) c.Add(new Cmd($"Startfreigabe {ac.Rwy!.Ident}", "T", () => ClearTakeoff(ac), true));
+                else c.Add(new Cmd("Startfreigabe widerrufen", "A", () => CancelTakeoff(ac), false, true));
+                break;
+            case Phase.TakeoffRoll:
+                if (!ac.Aborting && ac.SpeedKt < 80) c.Add(new Cmd("Start abbrechen!", "A", () => CancelTakeoff(ac), false, true));
+                break;
+            case Phase.Airborne:
+                if (!ac.Handed) c.Add(new Cmd($"Kontakt Departure {DepFreq}", "D", () => ContactDeparture(ac), true));
+                break;
+        }
+        return c;
+    }
+
+    void AddHold(Aircraft ac, List<Cmd> c)
+    {
+        if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Speed < 0.2f && ac.Blocker != null && ac.BlockedSince >= 0 && T - ac.BlockedSince > 15)
+            c.Add(new Cmd("180°-Wende (blockiert)", "W", () => TurnAround(ac)));
+        if (ac.HoldPos) c.Add(new Cmd("Weiterrollen", "R", () => ContinueTaxi(ac), true));
+        else c.Add(new Cmd("Position halten", "H", () => HoldPosition(ac), false, true));
+    }
+
+    void AddCrossing(Aircraft ac, List<Cmd> c)
+    {
+        var h = NextHold(ac);
+        if (h != null && !h.LineUp)
+            c.Add(new Cmd($"Piste {h.Rwy.Name} kreuzen", "C", () => CrossRunway(ac), ac.Request == Req.Crossing));
+    }
+
+    public RouteHold? NextHold(Aircraft ac)
+    {
+        if (ac.Route == null) return null;
+        float nose = ac.Type.LengthM * 0.5f + 3;
+        return ac.Route.Holds.FirstOrDefault(h => !h.Cleared && h.S - nose >= ac.S - 3);
+    }
+
+    /// <summary>Another departure that already holds a line-up / take-off clearance for this runway.</summary>
+    public Aircraft? RunwayAssigned(Runway r, Aircraft except) =>
+        Traffic.FirstOrDefault(o => o != except && o.Rwy?.Rwy == r && (o.LineUpClr || o.TakeoffClr) &&
+                                    o.Phase is Phase.TaxiOut or Phase.LinedUp or Phase.TakeoffRoll)
+        ?? Traffic.FirstOrDefault(o => o != except && o.IsGround && o.Route != null &&
+                                       o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.S + 2 * r.HoldDist + r.Width > o.S));
+
+    public Aircraft? ArrivalWithin(Runway r, float nm, Aircraft? except = null) =>
+        Traffic.FirstOrDefault(o => o != except && o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < nm * Geo.Nm);
+
+    // ------------------------------------------------------------------ instructions
+
+    void ClearLanding(Aircraft ac)
+    {
+        ac.LandClr = true; ac.ClearRequest();
+        var e = ac.Rwy!;
+        Atc(ac, $"{Phrase.WindText(Wx)}, runway {e.Ident}, cleared to land", $"{Phrase.Wind(Wx)}, {e.Spoken}, cleared to land");
+        Readback(ac, $"Cleared to land runway {e.Ident}", $"Cleared to land, {e.Spoken}");
+    }
+
+    void ContinueApproach(Aircraft ac)
+    {
+        ac.Standby = true;
+        int number = Traffic.Count(o => o.Phase == Phase.Final && o.Rwy == ac.Rwy && o.Dist < ac.Dist) + 1;
+        Atc(ac, $"continue approach, number {number}", $"continue approach, number {Phrase.SpellNumber(number)}");
+        Readback(ac, "Continue approach", "Continue approach");
+    }
+
+    void GoAroundCmd(Aircraft ac)
+    {
+        Atc(ac, "go around, climb straight ahead 3000 feet", "go around, I say again, go around, climb straight ahead three thousand feet");
+        StartGoAround(ac, "instructed");
+    }
+
+    void VacateVia(Aircraft ac, string exit)
+    {
+        ac.ExitReq = exit;
+        Atc(ac, $"vacate via {exit}", $"vacate via {Phrase.Spell(exit)}");
+        Readback(ac, $"Vacate via {exit}", $"Vacate via {Phrase.Spell(exit)}");
+        if (ac.Phase == Phase.Landing)
+        {
+            var end = ac.Rwy!;
+            var x = ChooseExit(ac, end.AlongFromStart(ac.Pos), ac.Speed, exit);
+            if (x != null && x != ac.Exit)
+            {
+                ac.Exit = x;
+                var (pts, ids) = ExitPath(ac, x);
+                ac.Route = GroundRoute.Build(L, pts, ids, null, rollout: true);
+                ac.S = 0;
+                if (ac.TaxiInClr) ExtendToStand(ac);
+            }
+        }
+    }
+
+    void TaxiToStand(Aircraft ac)
+    {
+        if (ac.Stand == null) AssignArrivalStand(ac);
+        if (ac.Stand == null) { Sys("Keine freie Parkposition verfügbar.", MsgKind.Warning); return; }
+        if (ac.Phase is Phase.Final or Phase.Landing)
+        {
+            ac.TaxiInClr = true;
+            if (ac.Phase == Phase.Landing) ExtendToStand(ac);
+            Atc(ac, $"when vacated, taxi to stand {ac.Stand.Ref}", $"when vacated, taxi to stand {Phrase.Spell(ac.Stand.Ref)}");
+            Readback(ac, $"When vacated taxi to stand {ac.Stand.Ref}", $"When vacated, taxi to stand {Phrase.Spell(ac.Stand.Ref)}");
+            return;
+        }
+        var route = PlanToStand(ac);
+        for (int tries = 0; route == null && tries < 4; tries++)
+        {
+            // stand not reachable with the mapped taxiways – pick another one
+            ac.Stand.Bad = true;
+            if (ac.Stand.Occupant == ac) ac.Stand.Occupant = null;
+            ac.Stand = null;
+            AssignArrivalStand(ac);
+            if (ac.Stand == null) break;
+            route = PlanToStand(ac);
+        }
+        if (route == null || ac.Stand == null) { Sys("Keine Rollroute zu einer freien Parkposition gefunden.", MsgKind.Warning); return; }
+        ApplyRoute(ac, route);
+        ac.Phase = Phase.TaxiIn;
+        ac.ClearRequest();
+        string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
+        string sVia = route.Via.Length > 0 ? $" via {Phrase.Taxiways(route.Via)}" : "";
+        Atc(ac, $"taxi to stand {ac.Stand.Ref}{via}", $"taxi to stand {Phrase.Spell(ac.Stand.Ref)}{sVia}");
+        Readback(ac, $"Taxi to stand {ac.Stand.Ref}{via}", $"Taxi to stand {Phrase.Spell(ac.Stand.Ref)}{sVia}");
+    }
+
+    void ApprovePushback(Aircraft ac)
+    {
+        var route = BuildPushback(ac);
+        if (route == null) return;
+        ac.Route = route; ac.S = 0; ac.Reverse = true;
+        ac.Phase = Phase.Pushback;
+        ac.Timer = T + 5 + Rng.Next(0, 6);
+        ac.ClearRequest();
+        var lastDir = route.DirAt(route.Length);
+        string facing = Phrase.Cardinal(Geo.HeadingOf(-lastDir));
+        Atc(ac, $"pushback and start-up approved, facing {facing}", $"push back and start up approved, facing {facing}");
+        Readback(ac, $"Pushback and start-up approved, facing {facing}", $"Push back and start up approved, facing {facing}");
+    }
+
+    void TaxiToRunway(Aircraft ac, RunwayEnd end)
+    {
+        var route = PlanToRunway(ac, end);
+        if (route == null) { Sys($"Keine Rollroute zur Piste {end.Ident} gefunden.", MsgKind.Warning); return; }
+        bool re = ac.Phase == Phase.TaxiOut;
+        ac.Rwy = end;
+        ac.TakeoffClr = ac.LineUpClr = false;
+        ApplyRoute(ac, route);
+        ac.Phase = Phase.TaxiOut;
+        ac.ClearRequest();
+        string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
+        string sVia = route.Via.Length > 0 ? $" via {Phrase.Taxiways(route.Via)}" : "";
+        string pre = re ? "re-route, " : "";
+        Atc(ac, $"{pre}taxi to holding point runway {end.Ident}{via}", $"{pre}taxi to holding point {end.Spoken}{sVia}");
+        Readback(ac, $"Taxi to holding point runway {end.Ident}{via}", $"Taxi to holding point {end.Spoken}{sVia}");
+    }
+
+    void HoldPosition(Aircraft ac)
+    {
+        ac.HoldPos = true;
+        Atc(ac, "hold position", "hold position");
+        Readback(ac, "Holding position", "Holding position");
+    }
+
+    void ContinueTaxi(Aircraft ac)
+    {
+        ac.HoldPos = false;
+        Atc(ac, "continue taxi", "continue taxi");
+        Readback(ac, "Continue taxi", "Continue taxi");
+    }
+
+    void StandbyCmd(Aircraft ac)
+    {
+        ac.Standby = true;
+        Atc(ac, "standby", "standby");
+    }
+
+    void CrossRunway(Aircraft ac)
+    {
+        var h = NextHold(ac);
+        if (h == null || h.LineUp) return;
+        h.Cleared = true;
+        if (ac.Request == Req.Crossing) ac.ClearRequest();
+        var r = h.Rwy;
+        var arr = ArrivalWithin(r, 1.5f);
+        var roll = Traffic.FirstOrDefault(o => o != ac && (o.Phase == Phase.TakeoffRoll || (o.Phase == Phase.Landing && o.SpeedKt > 40) || (o.TakeoffClr && o.Phase is Phase.LinedUp or Phase.TaxiOut)) && o.Rwy?.Rwy == r);
+        if (arr != null) Penalty(40, $"Pistenkreuzung freigegeben, obwohl {arr.Callsign} im Endanflug ist", ac);
+        else if (roll != null) Penalty(40, $"Pistenkreuzung freigegeben während {roll.Callsign} auf der Piste rollt", ac);
+        Atc(ac, $"cross runway {r.Name}", $"cross runway {Phrase.Runway(r.E1.Ident).Replace("runway ", "")}");
+        Readback(ac, $"Crossing runway {r.Name}", "Crossing");
+    }
+
+    void LineUp(Aircraft ac)
+    {
+        var h = NextHold(ac);
+        if (h != null && h.LineUp) h.Cleared = true;
+        ac.LineUpClr = true;
+        ac.ClearRequest();
+        var arr = ArrivalWithin(ac.Rwy!.Rwy, 1.0f);
+        var other = RunwayAssigned(ac.Rwy.Rwy, ac);
+        if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac);
+        else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter 1 NM ist", ac);
+        Atc(ac, $"runway {ac.Rwy.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
+        Readback(ac, $"Lining up and waiting runway {ac.Rwy.Ident}", $"Line up and wait, {ac.Rwy.Spoken}");
+    }
+
+    void ClearTakeoff(Aircraft ac)
+    {
+        var h = NextHold(ac);
+        if (h != null && h.LineUp) h.Cleared = true;
+        ac.TakeoffClr = true; ac.LineUpClr = true;
+        ac.ClearRequest();
+        var r = ac.Rwy!.Rwy;
+        var blocker = Traffic.FirstOrDefault(o => o != ac && o.IsGround && (r.OnPavement(o.Pos) || (o.Phase == Phase.TakeoffRoll && o.Rwy?.Rwy == r)) &&
+                                                  !(o.Phase == Phase.TaxiOut && o.Route != null && !r.OnPavement(o.Pos)));
+        var arr = ArrivalWithin(r, 2.0f);
+        var other = RunwayAssigned(r, ac);
+        if (other != null && blocker == null) blocker = other;
+        if (blocker != null) Penalty(50, $"Startfreigabe bei belegter Piste ({blocker.Callsign})", ac);
+        else if (arr != null) Penalty(40, $"Startfreigabe obwohl {arr.Callsign} unter 2 NM im Anflug ist", ac);
+        Atc(ac, $"{Phrase.WindText(Wx)}, runway {ac.Rwy.Ident}, cleared for take-off", $"{Phrase.Wind(Wx)}, {ac.Rwy.Spoken}, cleared for take off");
+        Readback(ac, $"Cleared for take-off runway {ac.Rwy.Ident}", $"Cleared for take off, {ac.Rwy.Spoken}");
+    }
+
+    void CancelTakeoff(Aircraft ac)
+    {
+        if (ac.Phase == Phase.TakeoffRoll)
+        {
+            ac.Aborting = true;
+            Atc(ac, "stop immediately, I say again, stop immediately", "stop immediately, I say again, stop immediately");
+            Readback(ac, "Stopping", "Stopping");
+            return;
+        }
+        ac.TakeoffClr = false;
+        Atc(ac, "hold position, cancel take-off clearance", "hold position, cancel take off, I say again, cancel take off");
+        Readback(ac, "Holding, take-off clearance cancelled", "Holding position");
+        if (ac.Phase == Phase.TaxiOut)
+        {
+            var h = ac.Route?.Holds.LastOrDefault(x => x.LineUp);
+            if (h != null && h.S - ac.Type.LengthM / 2 > ac.S && !ac.LineUpClr) h.Cleared = false;
+        }
+    }
+
+    void ContactDeparture(Aircraft ac)
+    {
+        ac.Handed = true;
+        if (ac.Alt < 3000) Bonus(10, "Abflug übergeben");
+        Atc(ac, $"contact departure {DepFreq}, goodbye", $"contact departure {Phrase.Spell(DepFreq)}, goodbye");
+        Readback(ac, $"Departure {DepFreq}, goodbye", $"Departure {Phrase.Spell(DepFreq)}, good day");
+    }
+
+    // ------------------------------------------------------------------ status line for flight strips
+
+    public string StatusOf(Aircraft ac)
+    {
+        if (ac.Collided) return "KOLLISION";
+        if (ac.Blocker != null && ac.BlockedSince >= 0 && T - ac.BlockedSince > 8 && ac.IsGround) return $"Wartet auf Verkehr {ac.Blocker.Callsign}";
+        return ac.Phase switch
+        {
+            Phase.Final => $"Endanflug {ac.Dist / Geo.Nm:0.0} NM{(ac.LandClr ? " · Landefreigabe" : "")}",
+            Phase.Landing => ac.TaxiInClr ? "Ausrollen · Rollfreigabe" : $"Ausrollen {ac.SpeedKt:0} kt",
+            Phase.Vacated => "Piste verlassen – wartet",
+            Phase.TaxiIn => ac.HoldPos ? "Hält Position" : ac.Request == Req.Crossing ? "Wartet: Pistenkreuzung" : $"Rollt zu {ac.Stand?.Ref}",
+            Phase.Parked => "Geparkt",
+            Phase.AtStand => ac.Request == Req.Pushback ? "Pushback angefragt" : "Am Stand",
+            Phase.Pushback => T < ac.Timer ? "Pushback – Triebwerksstart" : "Pushback",
+            Phase.ReadyTaxi => ac.Request == Req.Taxi ? "Rollbereit" : "Startet Triebwerke",
+            Phase.TaxiOut => ac.HoldPos ? "Hält Position" :
+                ac.Request == Req.Crossing ? "Wartet: Pistenkreuzung" :
+                ac.Request == Req.Departure ? $"Abflugbereit {ac.Rwy?.Ident}" :
+                ac.TakeoffClr ? "Startfreigabe" : ac.LineUpClr ? "Line-up" : $"Rollt zu {ac.Rwy?.Ident}",
+            Phase.LinedUp => ac.TakeoffClr ? "Startfreigabe" : "Line-up – wartet",
+            Phase.TakeoffRoll => ac.Aborting ? "Startabbruch!" : $"Startlauf {ac.SpeedKt:0} kt",
+            Phase.Airborne => ac.Handed ? "An Departure übergeben" : $"Steigflug {ac.Alt:0} ft",
+            Phase.GoAround => "Durchstarten",
+            _ => ""
+        };
+    }
+}

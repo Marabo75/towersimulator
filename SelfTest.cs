@@ -1,0 +1,210 @@
+﻿namespace TowerSim;
+
+/// <summary>
+/// Headless test: builds an airport and lets an automatic controller run the traffic.
+/// Usage: TowerSim --selftest ICAO [osm.json] [minutes]
+/// </summary>
+public static class SelfTest
+{
+    public static void Run(string[] args)
+    {
+        string icao = args.Length > 0 ? args[0] : "EDDF";
+        string? osmFile = args.Length > 1 && File.Exists(args[1]) ? args[1] : null;
+        int minutes = args.Length > 2 ? int.Parse(args[2]) : 60;
+        int seed = args.Length > 3 && int.TryParse(args[3], out int sd) ? sd : 7;
+
+        var db = AirportDatabase.LoadAsync(Console.WriteLine).GetAwaiter().GetResult();
+        Console.WriteLine($"Airports: {db.Airports.Count}");
+        var apt = db.Airports.First(a => a.Code.Equals(icao, StringComparison.OrdinalIgnoreCase));
+        OsmData? osm = null;
+        if (osmFile != null) osm = OsmLoader.Parse(File.ReadAllText(osmFile));
+        else if (File.Exists(OsmLoader.CachePath(icao))) osm = OsmLoader.Parse(File.ReadAllText(OsmLoader.CachePath(icao)));
+        else if (!args.Contains("--synthetic"))
+            osm = OsmLoader.LoadAsync(apt, Program.BoundingBox(apt), false, Console.WriteLine, CancellationToken.None).GetAwaiter().GetResult();
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var L = LayoutBuilder.Build(apt, osm);
+        Console.WriteLine($"Layout {(L.FromOsm ? "OSM" : "synthetic")} in {sw.ElapsedMilliseconds} ms: nodes {L.Nodes.Count}, edges {L.Edges.Count}, runways {L.Runways.Count}, stands {L.Stands.Count} ({L.Stands.Count(s => s.Bad)} on through lanes), aprons {L.Aprons.Count}, buildings {L.Buildings.Count}");
+        foreach (var r in L.Runways)
+            Console.WriteLine($"  RWY {r.Name} len {r.Length:0} m width {r.Width:0} exits {r.Exits.Count} nodes {r.Nodes.Count}  thr1 {r.E1.AlongFromStart(r.E1.Threshold):0} m  thr2 {r.E2.AlongFromStart(r.E2.Threshold):0} m");
+
+        if (args.Contains("--exits"))
+        {
+            foreach (var r in L.Runways)
+                foreach (var x in r.Exits.OrderBy(x => r.Along(L.Nodes[x.Node].P)))
+                    Console.WriteLine($"  {r.Name} exit {x.Name,-6} along {r.Along(L.Nodes[x.Node].P),6:0}  angle {Geo.AngleDiff(r.E1.Heading, Geo.HeadingOf(x.Out)),5:0}  node {x.Node} deg {L.Nodes[x.Node].Edges.Count}");
+            return;
+        }
+        if (args.Contains("--diag")) { Diag(L); return; }
+        var rng = new Random(1);
+        var wx = Weather.Simulated(icao, rng);
+        using var voice = new VoiceOutput();
+        var sim = new Simulation(L, db, wx, Density.High, voice, seed);
+        Console.WriteLine($"Wind {wx.Dir}/{wx.Spd}; active: {string.Join(",", L.AllEnds.Where(e => e.Use != RunwayUse.Off).Select(e => e.Ident + ":" + e.Use))}");
+        Console.WriteLine($"Initial traffic {sim.Traffic.Count}");
+
+        sim.OnCollision = (a, b) =>
+        {
+            foreach (var x in new[] { a, b })
+                Console.WriteLine($"   COLL {x.Callsign} {x.Phase} v={x.Speed:0.0} hdg={x.Heading:0} rev={x.Reverse} S={x.S:0}/{x.Route?.Length:0} holdpos={x.HoldPos} type={x.Type.Icao} r={x.Type.Radius:0} pos={x.Pos.X:0},{x.Pos.Y:0}");
+            Console.WriteLine($"   dist {System.Numerics.Vector2.Distance(a.Pos, b.Pos):0.0}");
+        };
+        var auto = new Dictionary<Aircraft, double>();
+        int logged = 0;
+        RadioMsg? lastMsg = null;
+        sw.Restart();
+        for (double t = 0; t < minutes * 60; t += 0.5)
+        {
+            sim.Update(0.5f);
+            foreach (var ac in sim.Traffic.ToList())
+            {
+                if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
+                if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && ac.Id > ac.Blocker.Id && sim.T - ac.LastReroute > 60) { ac.LastReroute = sim.T; Do(sim, ac, "Wende"); }
+                if (ac.Request == Req.None || ac.Standby) continue;
+                if (!auto.TryGetValue(ac, out double since) || since > sim.T) { auto[ac] = sim.T; continue; }
+                if (sim.T - since < 4) continue;
+                auto.Remove(ac);
+                var r = ac.Rwy?.Rwy;
+                switch (ac.Request)
+                {
+                    case Req.Departure:
+                        if (r != null && ac.Blocker == null && sim.RunwayBlocker(r, ac) == null && sim.RunwayAssigned(r, ac) == null &&
+                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 2.6f * Geo.Nm))
+                            Do(sim, ac, "Startfreigabe");
+                        else auto[ac] = sim.T;
+                        break;
+                    case Req.Crossing:
+                        var h = sim.NextHold(ac);
+                        if (h != null && !sim.Traffic.Any(o => (o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < 2.5f * Geo.Nm) ||
+                                                              ((o.Phase is Phase.TakeoffRoll or Phase.Landing) && o.Rwy?.Rwy == h.Rwy)))
+                            Do(sim, ac, "kreuzen");
+                        else auto[ac] = sim.T;
+                        break;
+                    default:
+                        var p = sim.Commands(ac).FirstOrDefault(c => c.Primary);
+                        p?.Run();
+                        break;
+                }
+            }
+            // the log is trimmed from the front, so continue after the last printed message instead of a fixed index
+            for (logged = lastMsg == null ? 0 : sim.Log.LastIndexOf(lastMsg) + 1; logged < sim.Log.Count; logged++)
+            {
+                var m = lastMsg = sim.Log[logged];
+                if (m.Kind is MsgKind.Warning || args.Contains("-v"))
+                    Console.WriteLine($"{sim.StartUtc.AddSeconds(m.Time):HH:mm:ss} {m.Kind,-7} {m.Text}");
+            }
+        }
+        Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
+        var byPhase = sim.Traffic.GroupBy(a => a.Phase).Select(g => $"{g.Key}:{g.Count()}");
+        Console.WriteLine("Remaining: " + string.Join(" ", byPhase));
+        var seenCycles = new HashSet<Aircraft>();
+        foreach (var a in sim.Traffic.Where(a => a.Blocker != null))
+        {
+            var chain = new List<Aircraft> { a };
+            var c = a.Blocker;
+            while (c != null && !chain.Contains(c) && chain.Count < 30) { chain.Add(c); c = c.Blocker; }
+            if (c == null || seenCycles.Contains(c)) continue;
+            int start = chain.IndexOf(c);
+            var cyc = chain.Skip(start).ToList();
+            foreach (var x in cyc) seenCycles.Add(x);
+            Console.WriteLine("  CYCLE: " + string.Join(" -> ", cyc.Select(x =>
+            {
+                var dir = x.Route?.DirAt(x.S) ?? Geo.HeadingVec(x.Heading);
+                var bd = x.Blocker!.Route?.DirAt(x.Blocker.S) ?? Geo.HeadingVec(x.Blocker.Heading);
+                return $"{x.Callsign}[{x.Phase},{Vector2Dot(dir, bd):0.00},d={System.Numerics.Vector2.Distance(x.Pos, x.Blocker.Pos):0}]";
+            })));
+            foreach (var x in cyc)
+            {
+                float minD = float.MaxValue, atS = 0;
+                if (x.Route != null)
+                    for (float s = x.S; s <= MathF.Min(x.S + 150, x.Route.Length); s += 2)
+                    {
+                        float dd = System.Numerics.Vector2.Distance(x.Route.PointAt(s), x.Blocker!.Pos);
+                        if (dd < minD) { minD = dd; atS = s - x.S; }
+                    }
+                Console.WriteLine($"     {x.Callsign} {x.Type.Icao} r={x.Type.Radius:0} len={x.Type.LengthM:0} span={x.Type.SpanM:0} S={x.S:0}/{x.Route?.Length:0} rev={x.Reverse} stand={x.Stand?.Ref} -> closest to {x.Blocker!.Callsign}: {minD:0.0} m at +{atS:0} m, flowWait={x.FlowWaitFor?.Callsign}");
+            }
+        }
+        foreach (var a in sim.Traffic.Where(a => a.IsGround && L.Runways.Any(r => r.OnPavement(a.Pos))))
+        {
+            var r = L.Runways.First(r => r.OnPavement(a.Pos));
+            var nh = sim.NextHold(a);
+            Console.WriteLine($"  ON RWY {r.Name}: {a.Callsign} {a.Phase} v={a.Speed:0.0} S={a.S:0}/{a.Route?.Length:0} cross={r.CrossDist(a.Pos):0} along={r.Along(a.Pos):0} holds=[{string.Join(";", a.Route?.Holds.Select(h => $"{h.Rwy.Name}@{h.S:0}{(h.Cleared ? "c" : "")}{(h.LineUp ? "L" : "")}") ?? [])}] next={nh?.Rwy.Name} blocker={a.Blocker?.Callsign} req={a.Request} tko={a.TakeoffClr} lu={a.LineUpClr}");
+        }
+        foreach (var rw in L.Runways)
+        {
+            var any = sim.Traffic.FirstOrDefault();
+            if (any == null) break;
+            var asg = sim.RunwayAssigned(rw, any); var blk = sim.RunwayBlocker(rw, any);
+            if (asg != null || blk != null) Console.WriteLine($"  RWY {rw.Name}: assigned={asg?.Callsign}({asg?.Phase},{(asg != null ? sim.StatusOf(asg) : "")}) blocker={blk?.Callsign}({blk?.Phase})");
+        }
+        foreach (var a in sim.Traffic.Where(a => a.Request != Req.None))
+            Console.WriteLine($"  open request {a.Callsign} {a.Phase} {a.Request} since {sim.T - a.RequestTime:0}s  {sim.StatusOf(a)}");
+        foreach (var a in sim.Traffic.Where(a => a.Request == Req.Departure))
+        {
+            string holds = string.Join(";", a.Route?.Holds.Select(h => $"{h.Rwy.Name}@{h.S:0}{(h.Cleared ? "c" : "")}{(h.LineUp ? "L" : "")}") ?? []);
+            Console.WriteLine($"     {a.Callsign} S={a.S:0}/{a.Route?.Length:0} holds=[{holds}] cmds=[{string.Join("|", sim.Commands(a).Select(c => c.Label))}] lu={a.LineUpClr} to={a.TakeoffClr} sb={a.Standby} blk={a.Blocker?.Callsign}");
+        }
+        foreach (var a in sim.Traffic.Where(a => a.IsGround && a.Phase is Phase.TaxiIn or Phase.TaxiOut && a.Speed < 0.1f))
+            Console.WriteLine($"  stopped {a.Callsign} {a.Phase} {sim.StatusOf(a)} hold={a.HoldPos} S={a.S:0}/{a.Route?.Length:0}");
+    }
+
+    static void Diag(AirportLayout L)
+    {
+        // connected components (undirected)
+        var comp = new int[L.Nodes.Count]; Array.Fill(comp, -1);
+        int nc = 0; var sizes = new List<int>();
+        for (int i = 0; i < L.Nodes.Count; i++)
+        {
+            if (comp[i] >= 0 || L.Nodes[i].Edges.Count == 0) continue;
+            var st = new Stack<int>(); st.Push(i); comp[i] = nc; int size = 0;
+            while (st.Count > 0)
+            {
+                int n = st.Pop(); size++;
+                foreach (int e in L.Nodes[n].Edges) { int o = L.Edges[e].Other(n); if (comp[o] < 0) { comp[o] = nc; st.Push(o); } }
+            }
+            sizes.Add(size); nc++;
+        }
+        int main = sizes.IndexOf(sizes.Max());
+        Console.WriteLine($"Components: {nc}, main size {sizes[main]}, others: {string.Join(",", sizes.Where((s, i) => i != main).OrderByDescending(s => s).Take(15))}");
+        var dists = L.Stands.Select(s => (s, d: L.NearestEdge(s.P, e => e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane && e.A != s.Node && e.B != s.Node).dist)).ToList();
+        Console.WriteLine($"Stand distance to nearest taxi edge: <10m {dists.Count(x => x.d < 10)}, <20m {dists.Count(x => x.d < 20)}, <30m {dists.Count(x => x.d < 30)}, total {dists.Count}");
+        foreach (var (s, d) in dists.Where(x => x.d < 20).Take(8))
+            Console.WriteLine($"   stand {s.Ref} d={d:0} deg={L.Nodes[s.Node].Edges.Count} kinds={string.Join(",", L.Nodes[s.Node].Edges.Select(e => L.Edges[e].Kind))}");
+        int standsOff = L.Stands.Count(s => comp[s.Node] != main);
+        Console.WriteLine($"Stands outside main component: {standsOff}/{L.Stands.Count}");
+        foreach (var r in L.Runways)
+            Console.WriteLine($"  {r.Name}: nodes in main {r.Nodes.Count(n => comp[n] == main)}/{r.Nodes.Count}");
+        // router reachability stand -> each runway end (no turn info)
+        foreach (var end in L.AllEnds)
+        {
+            int fail = 0, failNoTurn = 0;
+            var entries = end.Rwy.Nodes.Where(n => L.Nodes[n].Edges.Any(e => L.Edges[e].Kind != EdgeKind.Runway) && end.AlongFromStart(L.Nodes[n].P) < end.Rwy.Length * 0.3f).ToHashSet();
+            foreach (var s in L.Stands.Where(s => comp[s.Node] == main))
+            {
+                var p = Router.Find(L, s.Node, -1, n => entries.Contains(n) ? 0 : null, new Router.Options { AllowStand1 = s, AvoidRunway = end.Rwy });
+                if (p == null) fail++;
+            }
+            Console.WriteLine($"  to {end.Ident}: entries {entries.Count}, unreachable from {fail} stands");
+        }
+        // sample failing stand
+        var end0 = L.AllEnds.First();
+        foreach (var s in L.Stands.Where(s => comp[s.Node] == main).Take(400))
+        {
+            var entries = end0.Rwy.Nodes.ToHashSet();
+            var p = Router.Find(L, s.Node, -1, n => entries.Contains(n) ? 0 : null, new Router.Options { AllowStand1 = s });
+            if (p != null) continue;
+            var n0 = L.Nodes[s.Node];
+            Console.WriteLine($"  FAIL stand {s.Ref} node {s.Node} deg {n0.Edges.Count} edges: {string.Join(" | ", n0.Edges.Select(e => $"{L.Edges[e].Kind} stand={L.Edges[e].Stand?.Ref} -> deg {L.Nodes[L.Edges[e].Other(s.Node)].Edges.Count}"))}");
+            break;
+        }
+    }
+
+    static float Vector2Dot(System.Numerics.Vector2 a, System.Numerics.Vector2 b) => System.Numerics.Vector2.Dot(a, b);
+
+    static void Do(Simulation sim, Aircraft ac, string contains)
+    {
+        var c = sim.Commands(ac).FirstOrDefault(x => x.Label.Contains(contains, StringComparison.OrdinalIgnoreCase));
+        c?.Run();
+    }
+}
