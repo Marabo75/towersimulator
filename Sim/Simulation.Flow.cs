@@ -22,20 +22,31 @@ public sealed partial class Simulation
         _upc.Clear();
         foreach (var ac in Traffic)
         {
-            if (!ac.IsGround || ac.Route == null || ac.Phase is Phase.TakeoffRoll or Phase.Parked or Phase.AtStand) continue;
-            var r = ac.Route;
+            if (!ac.IsGround || ac.Phase is Phase.TakeoffRoll or Phase.Parked or Phase.AtStand) continue;
             var u = new Upcoming();
-            int si = r.SegIndex(ac.S);
-            for (int i = si; i + 1 < r.Pts.Count && r.Cum[i] - ac.S < 900; i++)
+            void Add(GroundRoute r, float from, float offset)
             {
-                int a = r.NodeIds[i], b = r.NodeIds[i + 1];
-                if (a < 0 && i == 0) a = r.StartPrev;
-                if (a < 0 || b < 0) continue;
-                long k = Key(a, b);
-                if (u.ByKey.ContainsKey(k)) continue;
-                u.Edges.Add((k, r.Cum[i]));
-                u.ByKey[k] = r.Cum[i];
+                for (int i = r.SegIndex(from); i + 1 < r.Pts.Count && r.Cum[i] - from < 900; i++)
+                {
+                    int a = r.NodeIds[i], b = r.NodeIds[i + 1];
+                    if (a < 0 && i == 0) a = r.StartPrev;
+                    if (a < 0 || b < 0) continue;
+                    long k = Key(a, b);
+                    if (u.ByKey.ContainsKey(k)) continue;
+                    u.Edges.Add((k, r.Cum[i] + offset));
+                    u.ByKey[k] = r.Cum[i] + offset;
+                }
             }
+            // a pushback (or an aircraft waiting for its taxi clearance after it) will soon taxi the other way
+            bool pushing = ac.Phase == Phase.Pushback && ac.Route != null;
+            if (ac.Phase is Phase.Pushback or Phase.ReadyTaxi && ac.PlannedOut is { } po)
+            {
+                if (pushing) Add(ac.Route!, ac.S, 0);
+                float startS = pushing ? ac.Route!.Length : ac.S;   // positions on the planned route are measured from there
+                Add(po, 0, startS);
+            }
+            else if (ac.Route != null) Add(ac.Route, ac.S, 0);
+            else continue;
             _upc[ac] = u;
         }
     }
@@ -107,10 +118,25 @@ public sealed partial class Simulation
         if (pr == null) return true;
         foreach (var b in Traffic)
         {
-            if (b == a || !b.IsGround || b.Route == null || b.Phase is Phase.Parked or Phase.AtStand or Phase.Pushback or Phase.Landing) continue;
-            if (b.Speed < 0.2f && WaitsOn(b, a)) continue;   // it is already (indirectly) waiting for our push
+            if (b == a || !b.IsGround || b.Phase is Phase.Parked or Phase.AtStand or Phase.Landing) continue;
             float rr = (a.Type.Radius + b.Type.Radius) * 0.85f + 6;
-            for (float s = b.S; s < b.S + 300 && s <= b.Route.Length; s += 10)
+            // another push in progress, or an aircraft that has finished its push and waits for taxi: keep clear of where it goes next
+            GroundRoute? next = b.Phase == Phase.Pushback ? (b.S >= 0.5f ? b.Route : null) : b.Phase == Phase.ReadyTaxi ? b.PlannedOut : null;
+            if (b.Phase is Phase.Pushback or Phase.ReadyTaxi)
+            {
+                var their = new List<Vector2> { b.Pos };
+                if (next != null)
+                    for (float s = b.Phase == Phase.Pushback ? b.S : 0; s <= MathF.Min(next.Length, (b.Phase == Phase.Pushback ? b.S : 0) + 150); s += 8) their.Add(next.PointAt(s));
+                if (b.Phase == Phase.Pushback && b.S < 0.5f) continue;   // not moving yet – its own PushClear sees us
+                foreach (var bp in their)
+                    for (float t = 0; t <= pr.Length; t += 10)
+                        if (Vector2.DistanceSquared(bp, pr.PointAt(t)) < rr * rr) { a.Blocker = b; return false; }
+                continue;
+            }
+            if (b.Route == null) continue;
+            if (b.Speed < 0.2f && WaitsOn(b, a)) continue;   // it is already (indirectly) waiting for our push
+            // push + engine start take 2–3 minutes: look far enough ahead along the other aircraft's route
+            for (float s = b.S; s < b.S + 900 && s <= b.Route.Length; s += 10)
             {
                 var bp = b.Route.PointAt(s);
                 for (float t = 0; t <= pr.Length; t += 10)
@@ -125,12 +151,33 @@ public sealed partial class Simulation
     {
         ac.LastReroute = T;
         // never closer than the safety radius – or than now, if we are already inside it
-        float rr = MathF.Min((ac.Type.Radius + o.Type.Radius * 0.7f) * 0.85f + 2, Vector2.Distance(ac.Pos, o.Pos) - 1);
+        bool atStand = o.Phase is Phase.Parked or Phase.AtStand || (o.Phase == Phase.Pushback && o.S < 0.5f);
+        float rr = MathF.Min((ac.Type.Radius + o.Type.Radius * (atStand ? 0.7f : 1f)) * 0.85f + 2 + (atStand ? 0 : 4), Vector2.Distance(ac.Pos, o.Pos) - 1);
+        // a pushback still moves: keep clear of the rest of its push path as well
+        var keepClear = new List<Vector2> { o.Pos };
+        if (o.Phase == Phase.Pushback && o.Route != null)
+            for (float s = o.S + 8; s <= o.Route.Length; s += 8) keepClear.Add(o.Route.PointAt(s));
+        // nodes still ahead on the current route
+        var ahead = new List<int>();
+        if (ac.Route is { } cr)
+            for (int i = cr.SegIndex(ac.S) + 1; i < cr.NodeIds.Count; i++) if (cr.NodeIds[i] >= 0) ahead.Add(cr.NodeIds[i]);
+        bool SameWay(GroundRoute r)
+        {
+            var next = r.NodeIds.Where(n => n >= 0).Take(6).ToList();
+            if (next.Count == 0 || ahead.Count < next.Count) return false;
+            int k = ahead.IndexOf(next[0]);
+            return k >= 0 && k + next.Count <= ahead.Count && next.SequenceEqual(ahead.Skip(k).Take(next.Count));
+        }
         bool Clear(GroundRoute? r)
         {
-            if (r == null) return false;
+            if (r == null || SameWay(r)) return false;   // the same way again is no help
             for (float s = 0; s <= MathF.Min(r.Length, 600); s += 4)
-                if (Vector2.Distance(r.PointAt(s), o.Pos) < rr) return false;
+            {
+                var p = r.PointAt(s);
+                if (Vector2.Distance(p, o.Pos) < rr) return false;
+                for (int i = 1; i < keepClear.Count; i++)
+                    if (Vector2.Distance(p, keepClear[i]) < (ac.Type.Radius + o.Type.Radius) * 0.85f + 2) return false;
+            }
             return true;
         }
         GroundRoute? Plan((int, int)? from) => ac.Phase == Phase.TaxiOut && ac.Rwy != null ? PlanToRunway(ac, ac.Rwy, from) : PlanToStand(ac, from);
@@ -140,10 +187,11 @@ public sealed partial class Simulation
         {
             // no way past it – turn around on the spot
             var (start, prev) = GraphStart(ac);
-            if (start >= 0 && prev >= 0 && Clear(route = Plan((prev, start)))) { TurnAround(ac); ac.BlockedSince = -1; ac.BlockReported = false; }
+            if (start >= 0 && prev >= 0 && Clear(route = Plan((prev, start)))) { TurnAround(ac); ac.AutoReroutes++; ac.BlockedSince = -1; ac.BlockReported = false; }
             return;   // otherwise the controller has to solve it
         }
         ApplyRoute(ac, route!);
+        ac.AutoReroutes++;
         ac.BlockedSince = -1; ac.BlockReported = false;
         string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
         Atc(ac, $"taxi{via}, traffic {o.Callsign} on your route", $"taxi{(route.Via.Length > 0 ? " via " + Phrase.Taxiways(route.Via) : "")}, traffic on your route");

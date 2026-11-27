@@ -215,7 +215,7 @@ public static class Router
                 // never taxi into somebody else's parking position; lead-in lines may be shared
                 var so = L.Nodes[nx].StandOf;
                 bool foreignStand = so != null && so != opt.AllowStand1 && so != opt.AllowStand2;
-                if (foreignStand && L.Nodes[nx].Edges.Count == 1) continue;
+                if (foreignStand && (L.Nodes[nx].Edges.Count == 1 || so!.Occupant != null)) continue;   // occupied stands are never taxied through
                 if (e.Kind == EdgeKind.Stand && L.Nodes[nx].Edges.Count == 1 && so == null) continue;
                 var dout = L.Nodes[nx].P - L.Nodes[node].P;
                 float len = dout.Length();

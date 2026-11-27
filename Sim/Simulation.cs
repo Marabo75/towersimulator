@@ -536,7 +536,8 @@ public sealed partial class Simulation
         if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Vacated || (ac.Phase == Phase.Pushback && ac.S < 0.5f))
         {
             float fs = FlowStop(ac);
-            if (fs < float.MaxValue && fs > ac.S - 2) stopS = MathF.Min(stopS, MathF.Max(ac.S, fs));
+            if (fs < float.MaxValue && ac.Phase == Phase.Pushback) stopS = ac.S;   // never stop half-way through a push: wait at the stand
+            else if (fs < float.MaxValue && fs > ac.S - 2) stopS = MathF.Min(stopS, MathF.Max(ac.S, fs));
             else ac.FlowWaitFor = null;
             if (ac.FlowWaitFor != null && ac.Speed < 0.2f && ac.Blocker == null) ac.Blocker = ac.FlowWaitFor;
         }
@@ -576,10 +577,12 @@ public sealed partial class Simulation
         }
         else if (ac.Blocker == null) { ac.BlockedSince = -1; ac.BlockReported = false; }
 
-        // an aircraft parked on our route after it was planned -> look for a way around it
-        if (ac.Blocker is { } sb && ac.Speed < 0.1f && ac.BlockedSince >= 0 && T - ac.BlockedSince > 20 && T - ac.LastReroute > 60
+        // an aircraft parked on our route after it was planned, or a standoff where it (indirectly) waits for us
+        // -> look for a way around it or turn around
+        if (ac.Blocker is { } sb && ac.Speed < 0.1f && ac.BlockedSince >= 0 && T - ac.BlockedSince > 20 && T - ac.LastReroute > 60 && ac.AutoReroutes < 3
             && ac.Phase is Phase.TaxiIn or Phase.TaxiOut && !ac.HoldPos
-            && (sb.Phase is Phase.Parked or Phase.AtStand || (sb.Phase == Phase.Pushback && sb.S < 0.5f)))
+            && (sb.Phase is Phase.Parked or Phase.AtStand || (sb.Phase == Phase.Pushback && sb.S < 0.5f)
+                || (!sb.Moving && WaitsOn(sb, ac))))
             RerouteAround(ac, sb);
 
         // pilot calls at holding points

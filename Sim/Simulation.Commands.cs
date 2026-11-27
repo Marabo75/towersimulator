@@ -328,6 +328,8 @@ public sealed partial class Simulation
         if (route == null) return;
         ac.Route = route; ac.S = 0; ac.Reverse = true;
         ac.Phase = Phase.Pushback;
+        var dep = ac.Rwy ?? DepEnds.FirstOrDefault();
+        ac.PlannedOut = dep != null && ac.AtNode >= 0 ? PlanToRunway(ac, dep, (ac.AtNode, ac.BehindNode)) : null;
         ac.Timer = T + 5 + Rng.Next(0, 6);
         ac.ClearRequest();
         var lastDir = route.DirAt(route.Length);
