@@ -117,6 +117,15 @@ public sealed partial class Simulation
         var pr = a.Route;
         if (pr == null) return true;
         HashSet<long>? outEdges = null;
+        // the way out is blocked by a parked aircraft (stand too close to the lane): stay on the stand until it has left
+        if (a.PlannedOut is { } way)
+            foreach (var b in Traffic)
+            {
+                if (b == a || b.Phase is not (Phase.Parked or Phase.AtStand)) continue;
+                float rp = (a.Type.Radius + b.Type.Radius * 0.7f) * 0.85f + 2;
+                for (float s = pr.Length; s <= MathF.Min(way.Length, 400); s += 5)
+                    if (Vector2.DistanceSquared(way.PointAt(s), b.Pos) < rp * rp) { a.Blocker = b; return false; }
+            }
         foreach (var b in Traffic)
         {
             if (b == a || !b.IsGround || b.Phase is Phase.Parked or Phase.AtStand or Phase.Landing) continue;
