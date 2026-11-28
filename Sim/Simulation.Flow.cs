@@ -81,6 +81,7 @@ public sealed partial class Simulation
             if (b.Phase == Phase.Landing) bFirst = true; // runway traffic always has priority
             if (!bFirst) continue;
             if (b.HoldPos && !bInside) continue;          // b is told to hold – don't wait for it
+            if (WaitsOn(b, a)) continue;                  // b is stuck behind me (EHAM G: THY83 behind CTN1126) – waiting for it never ends
             float waitAt = sA - MathF.Max(a.Type.LengthM * 0.5f + b.Type.SpanM * 0.5f + 8, (a.Type.Radius + b.Type.Radius + 4) * 1.5f + 8);
             if (waitAt < stop) { stop = waitAt; a.FlowWaitFor = b; }
         }

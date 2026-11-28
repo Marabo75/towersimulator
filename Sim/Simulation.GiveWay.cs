@@ -28,9 +28,18 @@ public sealed partial class Simulation
         if (start < 0 || prev < 0) return null;
         var theirs = RouteAhead(p, 1500);
         float clr = PassClearance(y, p);
+        // nor where somebody else is about to taxi (EHAM G: UAE41TE gave way into the lane the next arrival came up)
+        var others = new List<(Vector2 pt, float r)>();
+        foreach (var o in Traffic)
+            if (o != y && o != p && o.Phase is Phase.TaxiIn or Phase.TaxiOut && o.Route != null)
+            {
+                float ro = PassClearance(y, o);
+                for (float s = o.S + 4; s <= MathF.Min(o.Route.Length, o.S + 800); s += 4) others.Add((o.Route.PointAt(s), ro));
+            }
         bool ClearOfThem(Vector2 q)
         {
             foreach (var t in theirs) if (Vector2.DistanceSquared(t, q) < clr * clr) return false;
+            foreach (var (t, ro) in others) if (Vector2.DistanceSquared(t, q) < ro * ro) return false;
             foreach (var o in Traffic)
             {
                 if (o == y || o == p || !o.IsGround) continue;
@@ -110,15 +119,18 @@ public sealed partial class Simulation
         bool gone = !p.IsGround || p.Phase is Phase.Parked or Phase.AtStand or Phase.LinedUp or Phase.TakeoffRoll;
         bool passed = gone || (arrived && Vector2.Distance(p.Pos, y.Pos) > PassClearance(y, p) + 10 &&
                                RouteAhead(p, 600).All(t => Vector2.Distance(t, y.Pos) > PassClearance(y, p) - 4));
-        if ((passed || T - y.GiveWaySince > 300) && T - y.LastReroute > 20)
+        bool timeout = T - y.GiveWaySince > 300;
+        if ((passed || timeout) && T - y.LastReroute > 20)
         {
-            if (ResumeAfterGiveWay(y)) return float.MaxValue;
-            y.LastReroute = T;   // no onward route yet: keep waiting (the end of this route is not the destination), retry later
+            // being out of their way is not enough: they may still be standing where we go next (EHAM G: LOT79 came
+            // straight back out of its branch towards CTN1126, sixty times) – wait until our way on is free of them
+            if (ResumeAfterGiveWay(y, gone || timeout ? null : p)) return float.MaxValue;
+            y.LastReroute = T;   // no onward route yet, or the other one is still on it: keep waiting, retry later
         }
         return y.GiveWayS;
     }
 
-    bool ResumeAfterGiveWay(Aircraft y)
+    bool ResumeAfterGiveWay(Aircraft y, Aircraft? notThrough = null)
     {
         GroundRoute? Plan((int, int)? f) => y.Phase == Phase.TaxiOut && y.Rwy != null ? PlanToRunway(y, y.Rwy, f) : PlanToStand(y, f);
         var (start, prev) = GraphStart(y);
@@ -126,6 +138,12 @@ public sealed partial class Simulation
         var back = start >= 0 && prev >= 0 ? Plan((prev, start)) : null;
         var route = fwd == null ? back : back == null ? fwd : back.Length < fwd.Length ? back : fwd;
         if (route == null) return false;
+        if (notThrough != null)
+        {
+            float clr = PassClearance(y, notThrough);
+            for (float s = 0; s <= MathF.Min(route.Length, 400); s += 4)
+                if (Vector2.Distance(route.PointAt(s), notThrough.Pos) < clr) return false;
+        }
         ApplyRoute(y, route);   // also ends giving way
         y.Speed = 0;
         string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
