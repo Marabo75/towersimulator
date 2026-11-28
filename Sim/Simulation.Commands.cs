@@ -229,7 +229,11 @@ public sealed partial class Simulation
     {
         var h = NextHold(ac);
         if (h != null && !h.LineUp)
+        {
             c.Add(new Cmd($"Piste {h.Rwy.Name} kreuzen", "C", () => CrossRunway(ac), ac.Request == Req.Crossing));
+            // Vacated already offers Standby on its own
+            if (ac.Request == Req.Crossing && !ac.Standby && ac.Phase != Phase.Vacated) c.Add(new Cmd("Halten vor der Piste (Standby)", "S", () => StandbyCmd(ac)));
+        }
     }
 
     public RouteHold? NextHold(Aircraft ac)

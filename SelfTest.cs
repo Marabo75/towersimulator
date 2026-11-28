@@ -54,10 +54,28 @@ public static class SelfTest
         int logged = 0;
         RadioMsg? lastMsg = null;
         int pushCmds = 0;
+        var depWhy = new Dictionary<string, double>();        // real waiting time from request to answer (Standby stops the penalty, not the wait)
+        var pending = new Dictionary<Aircraft, (Req req, double since)>();
+        var waits = new Dictionary<Req, List<double>>();
+        void TrackWaits()
+        {
+            foreach (var ac in sim.Traffic)
+            {
+                if (pending.TryGetValue(ac, out var p) && (ac.Request != p.req || ac.RequestTime != p.since))
+                {
+                    if (!waits.TryGetValue(p.req, out var l)) waits[p.req] = l = new();
+                    l.Add(sim.T - p.since);
+                    pending.Remove(ac);
+                }
+                if (ac.Request != Req.None && !pending.ContainsKey(ac)) pending[ac] = (ac.Request, ac.RequestTime);
+            }
+        }
         sw.Restart();
         for (double t = 0; t < minutes * 60; t += 0.5)
         {
+            TrackWaits();
             sim.Update(0.5f);
+            TrackWaits();
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
@@ -72,6 +90,11 @@ public static class SelfTest
                     if (ac.S < 0.5f) Do(sim, ac, "Pushback abbrechen"); else Do(sim, ac, "Zurück auf Position");
                     pushCmds++;
                 }
+                // lined up and waiting: take-off as soon as the runway is free and the separation is met
+                if (ac.Phase == Phase.LinedUp && !ac.TakeoffClr && ac.Rwy?.Rwy is { } lr && sim.RunwayBlocker(lr, ac) == null && sim.RunwayAssigned(lr, ac) == null &&
+                    !(sim.DepartureSeparation(ac, out double sepSince, out double sepNeed) && sepSince < sepNeed) &&
+                    !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < 2.3f * Geo.Nm))
+                    Do(sim, ac, "Startfreigabe");
                 if (ac.Request == Req.None || ac.Standby) continue;
                 if (!auto.TryGetValue(ac, out double since) || since > sim.T) { auto[ac] = sim.T; continue; }
                 if (sim.T - since < 4) continue;
@@ -80,11 +103,19 @@ public static class SelfTest
                 switch (ac.Request)
                 {
                     case Req.Departure:
-                        if (r != null && ac.Blocker == null && sim.RunwayBlocker(r, ac) == null && sim.RunwayAssigned(r, ac) == null &&
-                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm))   // line-up + roll take ~90 s
-                            Do(sim, ac, "Startfreigabe");
-                        else auto[ac] = sim.T;
-                        break;
+                        {
+                            var rb = r == null ? null : sim.RunwayBlocker(r, ac);
+                            var ra = r == null ? null : sim.RunwayAssigned(r, ac);
+                            bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm);   // line-up + roll take ~90 s
+                            string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
+                                rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : "";
+                            if (why == "") Do(sim, ac, "Startfreigabe");
+                            else if (r != null && ac.Blocker == null && OnlyRollingAhead(sim, ac, r) &&
+                                     ArrivalEta(sim, r) > (sim.DepartureSeparation(ac, out double ss, out double sn) ? Math.Max(0, sn - ss) : 0) + 90)
+                                Do(sim, ac, "Aufrollen und warten");   // line up behind the departure that is rolling
+                            else { auto[ac] = sim.T; depWhy[why] = depWhy.GetValueOrDefault(why) + 4; }
+                            break;
+                        }
                     case Req.Crossing:
                         var h = sim.NextHold(ac);
                         if (h != null && sim.CrossingConflict(ac, h) == null &&
@@ -108,6 +139,12 @@ public static class SelfTest
         }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
         Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}");
+        Console.WriteLine("Departure not cleared because: " + string.Join("  ", depWhy.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value:0}s")));
+        foreach (var (rq, l) in waits.OrderBy(k => k.Key.ToString()))
+        {
+            l.Sort();
+            Console.WriteLine($"WAIT {rq,-10} n={l.Count,4} mean={l.Average(),5:0}s p90={l[(int)(l.Count * 0.9)],5:0}s max={l[^1],5:0}s");
+        }
         var byPhase = sim.Traffic.GroupBy(a => a.Phase).Select(g => $"{g.Key}:{g.Count()}");
         Console.WriteLine("Remaining: " + string.Join(" ", byPhase));
         var seenCycles = new HashSet<Aircraft>();
@@ -212,6 +249,32 @@ public static class SelfTest
             Console.WriteLine($"  FAIL stand {s.Ref} node {s.Node} deg {n0.Edges.Count} edges: {string.Join(" | ", n0.Edges.Select(e => $"{L.Edges[e].Kind} stand={L.Edges[e].Stand?.Ref} -> deg {L.Nodes[L.Edges[e].Other(s.Node)].Edges.Count}"))}");
             break;
         }
+    }
+
+    /// <summary>The only traffic on the runway is a departure rolling the same way, and no crossing is cleared.</summary>
+    static bool OnlyRollingAhead(Simulation sim, Aircraft ac, Runway r)
+    {
+        bool rolling = false;
+        foreach (var o in sim.Traffic)
+        {
+            if (o == ac || !o.IsGround || o.Phase == Phase.Gone) continue;
+            bool roll = o.Phase == Phase.TakeoffRoll && o.Rwy == ac.Rwy && !o.Aborting;
+            if (roll) { rolling = true; continue; }
+            if (r.OnPavement(o.Pos)) return false;
+            // another departure already cleared to line up, or a cleared crossing that has not passed yet
+            if (o.Rwy?.Rwy == r && (o.LineUpClr || o.TakeoffClr) && o.Phase is Phase.TaxiOut or Phase.LinedUp) return false;
+            if (o.Route != null && o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.S + 2 * r.HoldDist + r.Width > o.S)) return false;
+        }
+        return rolling;
+    }
+
+    /// <summary>Seconds until the next arrival reaches the runway (MaxValue if none).</summary>
+    static double ArrivalEta(Simulation sim, Runway r)
+    {
+        double eta = double.MaxValue;
+        foreach (var o in sim.Traffic)
+            if (o.Phase == Phase.Final && o.Rwy!.Rwy == r) eta = Math.Min(eta, o.Dist / Math.Max(o.Speed, 50));
+        return eta;
     }
 
     static float Vector2Dot(System.Numerics.Vector2 a, System.Numerics.Vector2 b) => System.Numerics.Vector2.Dot(a, b);

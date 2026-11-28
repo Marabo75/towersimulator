@@ -838,16 +838,23 @@ public sealed partial class Simulation
             ac.Phase = Phase.TakeoffRoll;
             ac.Heading = ac.Rwy!.Heading;
             var r = ac.Rwy.Rwy;
-            if (_lastTakeoff.TryGetValue(r, out var last) || TryParallelTakeoff(r, out last))
-            {
-                double need = 60;
-                if (last.w == Wake.J && ac.Type.Wake < Wake.J) need = ac.Type.Wake == Wake.H ? 120 : 180;
-                else if (last.w == Wake.H && ac.Type.Wake < Wake.H) need = 120;
-                if (T - last.t < need)
-                    Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({T - last.t:0}s statt {need:0}s)", ac);
-            }
+            if (DepartureSeparation(ac, out double since, out double need) && since < need)
+                Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({since:0}s statt {need:0}s)", ac);
             _lastTakeoff[r] = (T, ac.Type.Wake);
         }
+    }
+
+    /// <summary>Time since the last departure from this (or a dependent parallel) runway and the wake / departure separation required.</summary>
+    public bool DepartureSeparation(Aircraft ac, out double since, out double need)
+    {
+        since = need = 0;
+        var r = ac.Rwy?.Rwy;
+        if (r == null || !(_lastTakeoff.TryGetValue(r, out var last) || TryParallelTakeoff(r, out last))) return false;
+        need = 60;
+        if (last.w == Wake.J && ac.Type.Wake < Wake.J) need = ac.Type.Wake == Wake.H ? 120 : 180;
+        else if (last.w == Wake.H && ac.Type.Wake < Wake.H) need = 120;
+        since = T - last.t;
+        return true;
     }
 
     bool TryParallelTakeoff(Runway r, out (double t, Wake w) last)
