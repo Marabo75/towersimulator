@@ -262,7 +262,7 @@ public static class SelfTest
         // router reachability stand -> each runway end (no turn info)
         foreach (var end in L.AllEnds)
         {
-            int fail = 0, failNoTurn = 0;
+            int fail = 0;
             var entries = end.Rwy.Nodes.Where(n => L.Nodes[n].Edges.Any(e => L.Edges[e].Kind != EdgeKind.Runway) && end.AlongFromStart(L.Nodes[n].P) < end.Rwy.Length * 0.3f).ToHashSet();
             foreach (var s in L.Stands.Where(s => comp[s.Node] == main))
             {

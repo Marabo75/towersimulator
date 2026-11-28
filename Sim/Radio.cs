@@ -94,9 +94,9 @@ public sealed class VoiceOutput : IDisposable
         {
             using var probe = new System.Speech.Synthesis.SpeechSynthesizer();
             foreach (var v in probe.GetInstalledVoices())
-                if (v.Enabled && v.VoiceInfo.Culture.TwoLetterISOLanguageName == "en") Voices.Add(v.VoiceInfo.Name);
+                if (v.Enabled && v.VoiceInfo?.Culture?.TwoLetterISOLanguageName == "en" && v.VoiceInfo.Name != null) Voices.Add(v.VoiceInfo.Name);
             if (Voices.Count == 0)
-                foreach (var v in probe.GetInstalledVoices()) if (v.Enabled) Voices.Add(v.VoiceInfo.Name);
+                foreach (var v in probe.GetInstalledVoices()) if (v.Enabled && v.VoiceInfo?.Name != null) Voices.Add(v.VoiceInfo.Name);
             AtcVoice = Voices.FirstOrDefault();
             _thread = new Thread(Run) { IsBackground = true, Name = "TTS" };
             _thread.Start();

@@ -214,14 +214,14 @@ public sealed partial class Simulation
         GroundRoute? Plan((int, int)? from) => ac.Phase == Phase.TaxiOut && ac.Rwy != null ? PlanToRunway(ac, ac.Rwy, from) : PlanToStand(ac, from);
 
         var route = Plan(null);
-        if (!Clear(route))
+        if (route == null || !Clear(route))
         {
             // no way past it – turn around on the spot
             var (start, prev) = GraphStart(ac);
             if (start >= 0 && prev >= 0 && Clear(route = Plan((prev, start)))) { TurnAround(ac, auto: true); ac.AutoReroutes++; ac.BlockedSince = -1; ac.BlockReported = false; }
             return;   // otherwise the controller has to solve it
         }
-        ApplyRoute(ac, route!);
+        ApplyRoute(ac, route);
         ac.AutoReroutes++;
         ac.BlockedSince = -1; ac.BlockReported = false;
         string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
