@@ -90,7 +90,8 @@ public static class SelfTest
                 // head-on standoff: the controller turns one of them around (own timer – the sim's failed auto reroutes reset LastReroute every minute)
                 // the one with fewer attempts turns (ties: the younger one), so a turn that did not help is tried by the other side next
                 if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && wendeTries.GetValueOrDefault(ac) < 4 &&
-                    (wendeTries.GetValueOrDefault(ac), -ac.Id).CompareTo((wendeTries.GetValueOrDefault(ac.Blocker), -ac.Blocker.Id)) < 0 &&
+                    (ac.Blocker.Phase is not (Phase.TaxiIn or Phase.TaxiOut) ||   // a pushback cannot turn – we have to
+                     (wendeTries.GetValueOrDefault(ac), -ac.Id).CompareTo((wendeTries.GetValueOrDefault(ac.Blocker), -ac.Blocker.Id)) < 0) &&
                     sim.T - lastWende.GetValueOrDefault(ac, -999) > 60 && sim.T - lastWende.GetValueOrDefault(ac.Blocker, -999) > 60)
                 {
                     lastWende[ac] = sim.T;

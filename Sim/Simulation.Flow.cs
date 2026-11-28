@@ -116,6 +116,7 @@ public sealed partial class Simulation
     {
         var pr = a.Route;
         if (pr == null) return true;
+        HashSet<long>? outEdges = null;
         foreach (var b in Traffic)
         {
             if (b == a || !b.IsGround || b.Phase is Phase.Parked or Phase.AtStand or Phase.Landing) continue;
@@ -142,10 +143,31 @@ public sealed partial class Simulation
                 for (float t = 0; t <= pr.Length; t += 10)
                     if (Vector2.DistanceSquared(bp, pr.PointAt(t)) < rr * rr) { a.Blocker = b; return false; }
             }
+            // after push + start-up we taxi off: don't meet it head-on on the first part of our way out
+            if (outEdges == null)
+            {
+                outEdges = new HashSet<long>();
+                if (a.PlannedOut is { } po)
+                    for (int i = 0; i + 1 < po.Pts.Count && po.Cum[i] < 300; i++)
+                    {
+                        int x = po.NodeIds[i], y = po.NodeIds[i + 1];
+                        if (x < 0 && i == 0) x = po.StartPrev;
+                        if (x >= 0 && y >= 0) outEdges.Add(Key(y, x));   // stored reversed: the direction an oncoming aircraft uses
+                    }
+            }
+            if (outEdges.Count > 0 && b.Phase is Phase.TaxiIn or Phase.Vacated or Phase.TaxiOut)
+            {
+                var r = b.Route;
+                for (int i = r.SegIndex(b.S); i + 1 < r.Pts.Count && r.Cum[i] - b.S < 2500; i++)
+                {
+                    int x = r.NodeIds[i], y = r.NodeIds[i + 1];
+                    if (x < 0 && i == 0) x = r.StartPrev;
+                    if (x >= 0 && y >= 0 && outEdges.Contains(Key(x, y))) { a.Blocker = b; return false; }
+                }
+            }
         }
         return true;
     }
-
     /// <summary>New route to the same destination that keeps clear of the standing aircraft <paramref name="o"/>.</summary>
     void RerouteAround(Aircraft ac, Aircraft o)
     {
