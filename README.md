@@ -42,7 +42,7 @@ dann „Tower übernehmen“ oder Enter.
 | Klick auf Flugzeug oder Flugstreifen | auswählen |
 | Tab | nächstes Flugzeug mit offener Anfrage |
 | Enter | empfohlene Anweisung (blau hervorgehoben) |
-| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende) |
+| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende, E Ausweichen für ein entgegenkommendes Flugzeug, S Standby, A Line-up/Startfreigabe widerrufen) |
 | Strg+Klick auf Rollweg | Wegpunkt für die Rollroute setzen (Vorschau in Magenta), Rücktaste entfernt |
 | Mausrad / Ziehen | Zoom / Verschieben |
 | Leertaste, 1–4 | Pause, Zeitraffer 1×/2×/4×/8× |
