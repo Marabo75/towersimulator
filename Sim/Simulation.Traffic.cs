@@ -244,7 +244,7 @@ public sealed partial class Simulation
         ac.Route = null; ac.Via.Clear(); ac.HoldPos = false; ac.Speed = 0; ac.Alt = 0;
         ac.ClearRequest();
         if (ac.Stand != null) { ac.Pos = ac.Stand.P; ac.Heading = ac.Stand.Heading; ac.AtNode = ac.Stand.Node; ac.BehindNode = -1; }
-        ac.Rwy = DepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos)).FirstOrDefault();
+        ac.Rwy = DepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos) + MixedPenalty(e)).FirstOrDefault();
         ac.Timer = callAt;
     }
 

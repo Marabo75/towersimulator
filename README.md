@@ -52,7 +52,10 @@ dann „Tower übernehmen“ oder Enter.
 | Esc | Auswahl aufheben / Menü |
 
 Rechts unten legst du pro Pistenrichtung fest, ob dort gelandet (ARR) und/oder gestartet (DEP) wird.
-„nach Wind“ wählt automatisch eine Konfiguration.
+„nach Wind“ wählt automatisch eine Konfiguration: Innerhalb der Windgrenzen (Rückenwind bis 5 kt,
+Seitenwind bis 20 kt, Böen eingerechnet) die Richtung mit den meisten Pisten. Eine Piste ohne passende
+Abrollwege in Landerichtung wird nur für Starts genutzt, und Abflüge meiden gemischt genutzte Pisten,
+solange eine reine Startpiste offen ist.
 
 ## Simulierte Abläufe und Regeln
 
@@ -71,7 +74,8 @@ dotnet run -- --selftest EDDF none 120
 
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
-Rollwegnetz, `--exits` listet die Abrollwege.
+Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
+`--wind 250/12` legt den Wind fest (sonst 090/4).
 
 ## Projektstruktur
 

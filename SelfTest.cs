@@ -39,6 +39,10 @@ public static class SelfTest
         if (args.Contains("--diag")) { Diag(L); return; }
         var rng = new Random(1);
         var wx = Weather.Simulated(icao, rng);
+        // --wind 250/12 fixes the wind (default: the simulated 090/4 of Random(1), kept so older runs stay comparable)
+        int wi = Array.IndexOf(args, "--wind");
+        if (wi >= 0 && wi + 1 < args.Length && args[wi + 1].Split('/') is [var wd, var ws] && int.TryParse(wd, out int wdir) && int.TryParse(ws, out int wspd))
+        { wx.Dir = wdir; wx.Spd = wspd; }
         using var voice = new VoiceOutput();
         var sim = new Simulation(L, db, wx, Density.High, voice, seed);
         Console.WriteLine($"Wind {wx.Dir}/{wx.Spd}; active: {string.Join(",", L.AllEnds.Where(e => e.Use != RunwayUse.Off).Select(e => e.Ident + ":" + e.Use))}");

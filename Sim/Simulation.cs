@@ -61,9 +61,18 @@ public sealed partial class Simulation
     {
         var ends = L.AllEnds.ToList();
         if (ends.Count == 0) return;
-        var best = ends.Where(e => e.Usable).DefaultIfEmpty(ends[0]).OrderByDescending(e => Wx.Headwind(e.Heading) + e.Rwy.Length / 10000f).First();
+        // runways flown in the same direction as `b` (parallels and near-parallels of similar length)
+        List<RunwayEnd> Group(RunwayEnd b) => ends.Where(e => e.Usable && MathF.Abs(Geo.AngleDiff(e.Heading, b.Heading)) < 25 && e.Rwy.Length >= 0.55f * b.Rwy.Length).ToList();
+        // like real towers: among the directions within the wind limits (tailwind <= 5 kt, crosswind <= 20 kt)
+        // take the one with the most runways; only in strong wind does the best headwind decide alone
+        float gust = Wx.Gust > Wx.Spd && Wx.Spd > 0 ? (float)Wx.Gust / Wx.Spd : 1f;
+        bool Within(RunwayEnd e) => Wx.Headwind(e.Heading) * gust >= -5f && MathF.Abs(Wx.Crosswind(e.Heading)) * gust <= 20f;
+        var best = ends.Where(e => e.Usable).DefaultIfEmpty(ends[0])
+            .OrderByDescending(e => Within(e))
+            .ThenByDescending(e => Within(e) ? Group(e).Count : 0)
+            .ThenByDescending(e => Wx.Headwind(e.Heading) + e.Rwy.Length / 10000f).First();
         foreach (var e in ends) e.Use = RunwayUse.Off;
-        var active = ends.Where(e => e.Usable && MathF.Abs(Geo.AngleDiff(e.Heading, best.Heading)) < 25 && e.Rwy.Length >= 0.55f * best.Rwy.Length).ToList();
+        var active = Group(best);
         // order parallel runways side by side and use a segregated / mixed mode like real multi-runway airports
         var normal = new Vector2(-best.Dir.Y, best.Dir.X);
         // where are the stands? (arrivals land on the outer runway and cross departure-only runways)
@@ -82,11 +91,35 @@ public sealed partial class Simulation
                 for (int i = 0; i < main.Count; i++) main[i].Use = i == main.Count - 1 ? RunwayUse.Arr : RunwayUse.Dep;
                 foreach (var e in other) e.Use = RunwayUse.Both;
             }
+            // a landing runway needs exits it can use in this direction (EHAM 36L: the rapid exits all face 18R).
+            // Without them every arrival rolls to the end and backtracks – use it for departures only, as long as another
+            // runway with exits keeps taking arrivals. Moving the arrivals elsewhere would make them cross active runways.
+            foreach (var a in active.Where(e => e.Arr && LandingExits(e) == 0).ToList())
+            {
+                if (active.Any(e => e != a && e.Arr && LandingExits(e) > 0)) { a.Use = RunwayUse.Dep; continue; }
+                var d = active.Where(e => e.Use == RunwayUse.Dep && LandingExits(e) > 0).OrderByDescending(LandingExits).FirstOrDefault();
+                if (d != null) (a.Use, d.Use) = (d.Use, a.Use);
+            }
         }
+    }
+
+    /// <summary>Exits a landing on <paramref name="e"/> can take between 900 m past the threshold and 300 m before the end.</summary>
+    int LandingExits(RunwayEnd e)
+    {
+        float thr = e.AlongFromStart(e.Threshold);
+        return e.Rwy.Exits.Count(x =>
+        {
+            if (Vector2.Dot(x.Out, e.Dir) < -0.25f) return false;
+            float d = e.AlongFromStart(L.Nodes[x.Node].P) - thr;
+            return d > 900 && d < e.Rwy.Length - thr - 300;
+        });
     }
 
     public IEnumerable<RunwayEnd> ArrEnds => L.AllEnds.Where(e => e.Arr);
     public IEnumerable<RunwayEnd> DepEnds => L.AllEnds.Where(e => e.Dep);
+
+    /// <summary>Metres of extra taxi a crew accepts to avoid a mixed-mode runway when a departure-only runway is open.</summary>
+    public float MixedPenalty(RunwayEnd e) => e.Use == RunwayUse.Both && L.AllEnds.Any(o => o.Use == RunwayUse.Dep) ? 3000 : 0;
 
     // ------------------------------------------------------------------ radio
 
@@ -702,7 +735,7 @@ public sealed partial class Simulation
         {
             ac.Timer = 0;
             // the crew expects the departure runway with the shortest taxi
-            var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length).FirstOrDefault();
+            var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e)).FirstOrDefault();
             if (best.e != null) ac.Rwy = best.e;
             Pilot(ac, $"{ac.Callsign}, ready for taxi", $"{ac.Spoken}, ready for taxi", 0);
             ac.Ask(Req.Taxi, T);
