@@ -58,6 +58,10 @@ public sealed class Aircraft
     public int AutoReroutes;   // automatic detours / turn-arounds so far (capped, then the controller has to help)
     /// <summary>Expected taxi route after the pushback – announced to the head-on avoidance before the clearance exists.</summary>
     public GroundRoute? PlannedOut;
+    /// <summary>Giving way in a side branch: wait at route position <see cref="GiveWayS"/> until this aircraft has passed.</summary>
+    public Aircraft? GiveWayFor;
+    public float GiveWayS;
+    public double GiveWaySince;
 
     public bool IsGround => Phase is not (Phase.Final or Phase.Airborne or Phase.GoAround or Phase.Gone);
     public bool Airborne => !IsGround;

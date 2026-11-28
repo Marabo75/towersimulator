@@ -138,6 +138,7 @@ public sealed partial class Simulation
         ac.Reverse = false;
         ac.HoldPos = false;
         ac.Via.Clear();
+        ac.GiveWayFor = null;   // a new route ends giving way (GiveWay sets it again afterwards)
     }
 
     // ------------------------------------------------------------------ commands for the UI
@@ -223,7 +224,12 @@ public sealed partial class Simulation
     void AddHold(Aircraft ac, List<Cmd> c)
     {
         if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Speed < 0.2f && ac.Blocker != null && ac.BlockedSince >= 0 && T - ac.BlockedSince > 15)
+        {
             c.Add(new Cmd("180°-Wende (blockiert)", "W", () => TurnAround(ac)));
+            // head-on with an aircraft that waits for us: back into a side branch and let it pass
+            if (ac.Blocker is { } p && p.Phase is Phase.TaxiIn or Phase.TaxiOut && WaitsOn(p, ac))
+                c.Add(new Cmd($"Ausweichen für {p.Callsign}", "E", () => GiveWay(ac, p)));
+        }
         if (ac.HoldPos) c.Add(new Cmd("Weiterrollen", "R", () => ContinueTaxi(ac), true));
         else c.Add(new Cmd("Position halten", "H", () => HoldPosition(ac), false, true));
     }
@@ -539,6 +545,7 @@ public sealed partial class Simulation
     public string StatusOf(Aircraft ac)
     {
         if (ac.Collided) return "KOLLISION";
+        if (ac.GiveWayFor != null && ac.IsGround) return $"Weicht aus für {ac.GiveWayFor.Callsign}";
         if (ac.Blocker != null && ac.BlockedSince >= 0 && T - ac.BlockedSince > 8 && ac.IsGround) return $"Wartet auf Verkehr {ac.Blocker.Callsign}";
         return ac.Phase switch
         {

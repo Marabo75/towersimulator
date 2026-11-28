@@ -510,6 +510,8 @@ public sealed partial class Simulation
 
     void UpdateGround(Aircraft ac, float dt)
     {
+        // giving way in a side branch (may switch to the onward route, so before the route is read)
+        float giveWayStop = ac.GiveWayFor != null ? GiveWayStop(ac) : float.MaxValue;
         var r = ac.Route;
         if (r == null) { ac.Speed = 0; return; }
         bool rollout = ac.Phase == Phase.Landing;
@@ -542,6 +544,7 @@ public sealed partial class Simulation
             if (ac.FlowWaitFor != null && ac.Speed < 0.2f && ac.Blocker == null) ac.Blocker = ac.FlowWaitFor;
         }
 
+        stopS = MathF.Min(stopS, giveWayStop);
         int si = r.SegIndex(ac.S);
         vmax = MathF.Min(vmax, r.SegCap[Math.Min(si, r.SegCap.Length - 1)]);
         if (ac.Reverse) vmax = MathF.Min(vmax, 1.6f);

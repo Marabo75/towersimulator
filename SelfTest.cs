@@ -57,8 +57,7 @@ public static class SelfTest
         var depWhy = new Dictionary<string, double>();
         var lastWende = new Dictionary<Aircraft, double>();
         var wendeTries = new Dictionary<Aircraft, int>();
-        int wendeCmds = 0;
-        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
+        int wendeCmds = 0, giveWayCmds = 0;        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
         var pending = new Dictionary<Aircraft, (Req req, double since)>();
         var waits = new Dictionary<Req, List<double>>();
         void TrackWaits()
@@ -87,6 +86,20 @@ public static class SelfTest
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
+                // head-on standoff: the one with the shorter way into a side branch gives way
+                if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker is { } gp && gp.Blocker == ac && gp.Phase is Phase.TaxiIn or Phase.TaxiOut &&
+                    ac.GiveWayFor == null && gp.GiveWayFor == null && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 &&
+                    sim.T - lastWende.GetValueOrDefault(ac, -999) > 60 && sim.T - lastWende.GetValueOrDefault(gp, -999) > 60)
+                {
+                    var ra = sim.GiveWayRoute(ac, gp); var rb = sim.GiveWayRoute(gp, ac);
+                    var y = ra == null ? (rb == null ? null : gp) : rb == null || ra.Length <= rb.Length ? ac : gp;
+                    if (y != null)
+                    {
+                        lastWende[ac] = lastWende[gp] = sim.T;
+                        Do(sim, y, "Ausweichen");
+                        giveWayCmds++;
+                    }
+                }
                 // head-on standoff: the controller turns one of them around (own timer – the sim's failed auto reroutes reset LastReroute every minute)
                 // the one with fewer attempts turns (ties: the younger one), so a turn that did not help is tried by the other side next
                 if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && wendeTries.GetValueOrDefault(ac) < 4 &&
@@ -157,7 +170,7 @@ public static class SelfTest
             }
         }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
-        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}");
+        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}");
         Console.WriteLine("Departure not cleared because: " + string.Join("  ", depWhy.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value:0}s")));
         foreach (var (rq, l) in waits.OrderBy(k => k.Key.ToString()))
         {
