@@ -505,8 +505,9 @@ public sealed partial class Simulation
         Readback(ac, "Holding, take-off clearance cancelled", "Holding position");
         if (ac.Phase == Phase.TaxiOut)
         {
+            // still short of the holding point: the runway is free again for others (a take-off clearance includes line-up)
             var h = ac.Route?.Holds.LastOrDefault(x => x.LineUp);
-            if (h != null && h.S - ac.Type.LengthM / 2 > ac.S && !ac.LineUpClr) h.Cleared = false;
+            if (h != null && h.S - ac.Type.LengthM / 2 > ac.S) { h.Cleared = false; h.Requested = false; ac.LineUpClr = false; }
         }
     }
 

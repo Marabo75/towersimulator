@@ -62,6 +62,10 @@ public static class SelfTest
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
                 if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && ac.Id > ac.Blocker.Id && sim.T - ac.LastReroute > 60) { ac.LastReroute = sim.T; Do(sim, ac, "Wende"); }
+                // cleared for take-off but queued behind another departure for the same runway: revoke, the other one goes first
+                if (ac.Phase == Phase.TaxiOut && ac.TakeoffClr && ac.Blocker is { } qb && qb.Phase == Phase.TaxiOut && qb.Rwy?.Rwy == ac.Rwy?.Rwy &&
+                    !qb.TakeoffClr && !qb.LineUpClr && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 20)
+                    Do(sim, ac, "Startfreigabe widerrufen");
                 // stuck pushbacks: take them back onto the stand (the player's tools for apron standoffs)
                 if (ac.Phase == Phase.Pushback && !ac.Returning && ac.Blocker != null && ac.Speed < 0.1f && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 90)
                 {
@@ -145,7 +149,8 @@ public static class SelfTest
             var any = sim.Traffic.FirstOrDefault();
             if (any == null) break;
             var asg = sim.RunwayAssigned(rw, any); var blk = sim.RunwayBlocker(rw, any);
-            if (asg != null || blk != null) Console.WriteLine($"  RWY {rw.Name}: assigned={asg?.Callsign}({asg?.Phase},{(asg != null ? sim.StatusOf(asg) : "")}) blocker={blk?.Callsign}({blk?.Phase})");
+            if (asg != null || blk != null) Console.WriteLine($"  RWY {rw.Name}: assigned={asg?.Callsign}({asg?.Phase},{(asg != null ? sim.StatusOf(asg) : "")}) blocker={blk?.Callsign}({blk?.Phase})" +
+                (asg != null ? $" lu={asg.LineUpClr} to={asg.TakeoffClr} S={asg.S:0} rwy={asg.Rwy?.Ident} holds=[{string.Join(";", asg.Route?.Holds.Select(h => $"{h.Rwy.Name}@{h.S:0}{(h.Cleared ? "c" : "")}{(h.LineUp ? "L" : "")}") ?? [])}]" : ""));
         }
         foreach (var a in sim.Traffic.Where(a => a.Request != Req.None))
             Console.WriteLine($"  open request {a.Callsign} {a.Phase} {a.Request} since {sim.T - a.RequestTime:0}s  {sim.StatusOf(a)}");
