@@ -193,7 +193,7 @@ public sealed partial class Simulation
             if (old != null) { Remove(old); free = L.Stands.Where(s => s.Occupant == null && !s.Bad).ToList(); }
         }
         if (free.Count == 0) return;
-        var fit = free.Where(s => s.MaxSpan >= ac.Type.SpanM * 0.95f).ToList();
+        var fit = free.Where(s => s.Fits(ac.Type)).ToList();
         // do not waste the big stands on small aircraft if possible
         var snug = fit.Where(s => s.MaxSpan < ac.Type.SpanM * 1.9f + 10).ToList();
         var pool = snug.Count > 0 ? snug : fit.Count > 0 ? fit : free.OrderByDescending(s => s.MaxSpan).Take(1).ToList();
@@ -204,7 +204,7 @@ public sealed partial class Simulation
 
     Stand? FreeStandFor(AircraftType t)
     {
-        var fit = L.Stands.Where(s => s.Occupant == null && !s.Bad && s.MaxSpan >= t.SpanM * 0.95f).ToList();
+        var fit = L.Stands.Where(s => s.Occupant == null && !s.Bad && s.Fits(t)).ToList();
         var snug = fit.Where(s => s.MaxSpan < t.SpanM * 1.9f + 10).ToList();
         var pool = snug.Count > 0 ? snug : fit;
         return pool.Count == 0 ? null : pool[Rng.Next(pool.Count)];

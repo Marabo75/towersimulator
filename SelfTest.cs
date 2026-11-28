@@ -37,6 +37,16 @@ public static class SelfTest
             return;
         }
         if (args.Contains("--diag")) { Diag(L); return; }
+        if (args.Contains("--stands"))
+        {
+            // which stands each type may use (MaxSpan and LeavesLaneFree), and why the others are out
+            var types = new[] { "A320", "B738", "A333", "B77W", "A388" }.Select(AircraftDb.Get).ToList();
+            foreach (var s in L.Stands.OrderBy(s => s.Ref))
+                Console.WriteLine($"  STAND {s.Ref,-6} span {s.MaxSpan,3:0} lane {s.LaneDist,5:0} m bad={s.Bad} pos={s.P.X:0},{s.P.Y:0} fits={string.Join(",", types.Where(s.Fits).Select(t => t.Icao))}");
+            foreach (var t in types)
+                Console.WriteLine($"  TYPE {t.Icao} r={t.Radius:0}: span ok {L.Stands.Count(s => !s.Bad && s.MaxSpan >= t.SpanM * 0.95f)}, also lane free {L.Stands.Count(s => !s.Bad && s.Fits(t))}");
+            return;
+        }
         var rng = new Random(1);
         var wx = Weather.Simulated(icao, rng);
         // --wind 250/12 fixes the wind (default: the simulated 090/4 of Random(1), kept so older runs stay comparable)
@@ -86,7 +96,7 @@ public static class SelfTest
             // TS_TRACE=CALLSIGN,CALLSIGN prints those aircraft every 5 s
             if (trace.Length > 0 && (int)(sim.T * 2) % 10 == 0)
                 foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign)))
-                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
+                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");

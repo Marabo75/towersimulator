@@ -81,6 +81,14 @@ public sealed class Stand
     public float MaxSpan = 85;
     public Aircraft? Occupant;
     public bool Bad;           // not reachable with the routing rules
+    public float LaneDist = 999;   // distance from the parking point to the nearest lane other traffic uses (own stub excluded)
+    /// <summary>
+    /// Whether an aircraft of type <paramref name="t"/> parked here leaves the neighbouring lane passable for a narrow-body
+    /// (same circle rule as TrafficStop for parked aircraft, plus a margin because routes cut corners).
+    /// EDDF B26: an A333 parked 28 m beside N5 closed it for 40 minutes.
+    /// </summary>
+    public bool LeavesLaneFree(AircraftType t) => (t.Radius * 0.7f + 11) * 0.85f + 2 + 6 <= LaneDist;
+    public bool Fits(AircraftType t) => MaxSpan >= t.SpanM * 0.95f && LeavesLaneFree(t);
     public override string ToString() => Ref;
 }
 

@@ -523,6 +523,27 @@ public static class LayoutBuilder
         // parking point mapped onto a through taxilane: an aircraft parked there would block the lane for everybody
         foreach (var s in L.Stands)
             if (L.Nodes[s.Node].Edges.Count(ei => L.Edges[ei].Kind is EdgeKind.Taxiway or EdgeKind.Taxilane) >= 2) s.Bad = true;
+        // how close the nearest lane of other traffic passes: everything except the stand's own stub up to the first junction
+        foreach (var s in L.Stands)
+        {
+            var own = new HashSet<int>();
+            var stack = new Stack<int>(); stack.Push(s.Node);
+            var seen = new HashSet<int> { s.Node };
+            while (stack.Count > 0)
+            {
+                int n = stack.Pop();
+                if (n != s.Node && (L.Nodes[n].Edges.Count >= 3 || L.Nodes[n].OnRunway != null)) continue;
+                foreach (int ei in L.Nodes[n].Edges)
+                {
+                    own.Add(ei);
+                    int m = L.Edges[ei].Other(n);
+                    if (seen.Add(m)) stack.Push(m);
+                }
+            }
+            foreach (var e in L.Edges)
+                if (e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane && !own.Contains(e.Id))
+                    s.LaneDist = MathF.Min(s.LaneDist, Geo.DistPointSeg(s.P, L.Nodes[e.A].P, L.Nodes[e.B].P, out _));
+        }
         // runway exits
         foreach (var r in L.Runways)
             foreach (int ni in r.Nodes)
