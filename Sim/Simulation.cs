@@ -591,7 +591,7 @@ public sealed partial class Simulation
             float distToHold = nextHold.S - nose - ac.S;
             bool lineUp = nextHold.LineUp && ac.Phase == Phase.TaxiOut;
             bool first = ac.Blocker == null || Vector2.Distance(ac.Blocker.Pos, ac.Route!.PointAt(nextHold.S)) > Vector2.Distance(ac.Pos, ac.Route.PointAt(nextHold.S));
-            if (first && ((lineUp && distToHold < 150) || distToHold < 40 || (ac.Speed < 0.2f && distToHold < 5)))
+            if (first && ((lineUp && distToHold < 150) || distToHold < 40 || (ac.Speed < 0.2f && distToHold < 5)) && !(lineUp && QueuedBehind(ac, nextHold.S)))
             {
                 nextHold.Requested = true;
                 if (lineUp)
@@ -842,6 +842,20 @@ public sealed partial class Simulation
                 Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({since:0}s statt {need:0}s)", ac);
             _lastTakeoff[r] = (T, ac.Type.Wake);
         }
+    }
+
+    /// <summary>Another aircraft stands on our route between us and the holding point (we are number 2 or later).</summary>
+    bool QueuedBehind(Aircraft ac, float holdS)
+    {
+        var r = ac.Route!;
+        foreach (var o in Traffic)
+        {
+            if (o == ac || !o.IsGround || o.Phase is Phase.Parked or Phase.AtStand or Phase.TakeoffRoll) continue;
+            float rr = (ac.Type.Radius + o.Type.Radius) * 0.85f;
+            for (float s = ac.S + 4; s <= MathF.Min(holdS, r.Length); s += 6)
+                if (Vector2.DistanceSquared(r.PointAt(s), o.Pos) < rr * rr) return true;
+        }
+        return false;
     }
 
     /// <summary>Time since the last departure from this (or a dependent parallel) runway and the wake / departure separation required.</summary>

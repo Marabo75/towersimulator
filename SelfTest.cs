@@ -54,7 +54,11 @@ public static class SelfTest
         int logged = 0;
         RadioMsg? lastMsg = null;
         int pushCmds = 0;
-        var depWhy = new Dictionary<string, double>();        // real waiting time from request to answer (Standby stops the penalty, not the wait)
+        var depWhy = new Dictionary<string, double>();
+        var lastWende = new Dictionary<Aircraft, double>();
+        var wendeTries = new Dictionary<Aircraft, int>();
+        int wendeCmds = 0;
+        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
         var pending = new Dictionary<Aircraft, (Req req, double since)>();
         var waits = new Dictionary<Req, List<double>>();
         void TrackWaits()
@@ -76,14 +80,28 @@ public static class SelfTest
             TrackWaits();
             sim.Update(0.5f);
             TrackWaits();
+            // TS_TRACE=CALLSIGN,CALLSIGN prints those aircraft every 5 s
+            if (trace.Length > 0 && (int)(sim.T * 2) % 10 == 0)
+                foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign)))
+                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
-                if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && ac.Id > ac.Blocker.Id && sim.T - ac.LastReroute > 60) { ac.LastReroute = sim.T; Do(sim, ac, "Wende"); }
+                // head-on standoff: the controller turns one of them around (own timer – the sim's failed auto reroutes reset LastReroute every minute)
+                // the one with fewer attempts turns (ties: the younger one), so a turn that did not help is tried by the other side next
+                if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker?.Blocker == ac && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 && wendeTries.GetValueOrDefault(ac) < 4 &&
+                    (wendeTries.GetValueOrDefault(ac), -ac.Id).CompareTo((wendeTries.GetValueOrDefault(ac.Blocker), -ac.Blocker.Id)) < 0 &&
+                    sim.T - lastWende.GetValueOrDefault(ac, -999) > 60 && sim.T - lastWende.GetValueOrDefault(ac.Blocker, -999) > 60)
+                {
+                    lastWende[ac] = sim.T;
+                    wendeTries[ac] = wendeTries.GetValueOrDefault(ac) + 1;
+                    Do(sim, ac, "Wende");
+                    wendeCmds++;
+                }
                 // cleared for take-off but queued behind another departure for the same runway: revoke, the other one goes first
-                if (ac.Phase == Phase.TaxiOut && ac.TakeoffClr && ac.Blocker is { } qb && qb.Phase == Phase.TaxiOut && qb.Rwy?.Rwy == ac.Rwy?.Rwy &&
+                if (ac.Phase == Phase.TaxiOut && (ac.TakeoffClr || ac.LineUpClr) && ac.Blocker is { } qb && qb.Phase == Phase.TaxiOut && qb.Rwy?.Rwy == ac.Rwy?.Rwy &&
                     !qb.TakeoffClr && !qb.LineUpClr && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 20)
-                    Do(sim, ac, "Startfreigabe widerrufen");
+                    Do(sim, ac, "widerrufen");
                 // stuck pushbacks: take them back onto the stand (the player's tools for apron standoffs)
                 if (ac.Phase == Phase.Pushback && !ac.Returning && ac.Blocker != null && ac.Speed < 0.1f && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 90)
                 {
@@ -138,7 +156,7 @@ public static class SelfTest
             }
         }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
-        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}");
+        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}");
         Console.WriteLine("Departure not cleared because: " + string.Join("  ", depWhy.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value:0}s")));
         foreach (var (rq, l) in waits.OrderBy(k => k.Key.ToString()))
         {
@@ -172,7 +190,8 @@ public static class SelfTest
                         float dd = System.Numerics.Vector2.Distance(x.Route.PointAt(s), x.Blocker!.Pos);
                         if (dd < minD) { minD = dd; atS = s - x.S; }
                     }
-                Console.WriteLine($"     {x.Callsign} {x.Type.Icao} r={x.Type.Radius:0} len={x.Type.LengthM:0} span={x.Type.SpanM:0} S={x.S:0}/{x.Route?.Length:0} rev={x.Reverse} stand={x.Stand?.Ref} -> closest to {x.Blocker!.Callsign}: {minD:0.0} m at +{atS:0} m, flowWait={x.FlowWaitFor?.Callsign}");
+                Console.WriteLine($"     {x.Callsign} {x.Type.Icao} r={x.Type.Radius:0} len={x.Type.LengthM:0} span={x.Type.SpanM:0} S={x.S:0}/{x.Route?.Length:0} rev={x.Reverse} stand={x.Stand?.Ref} -> closest to {x.Blocker!.Callsign}: {minD:0.0} m at +{atS:0} m, flowWait={x.FlowWaitFor?.Callsign}" +
+                    $" reroutes={x.AutoReroutes} blocked={(x.BlockedSince >= 0 ? sim.T - x.BlockedSince : -1):0}s lastRR={sim.T - x.LastReroute:0}s hold={x.HoldPos} cmds=[{string.Join("|", sim.Commands(x).Select(c => c.Label))}]");
             }
         }
         foreach (var a in sim.Traffic.Where(a => a.IsGround && L.Runways.Any(r => r.OnPavement(a.Pos))))

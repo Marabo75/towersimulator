@@ -34,10 +34,13 @@ public sealed partial class Simulation
         foreach (var o in Traffic)
         {
             if (o == me || !o.IsGround) continue;
-            if (o.Phase is Phase.Parked or Phase.AtStand || (o.Phase == Phase.Pushback && o.S < 0.5f))
+            bool parked = o.Phase is Phase.Parked or Phase.AtStand || (o.Phase == Phase.Pushback && o.S < 0.5f);
+            // the aircraft standing in our way (standoff): plan around it like around a parked one
+            bool standoff = o == me.Blocker && o.Speed < 0.2f && o.Phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Pushback;
+            if (parked || standoff)
             {
                 // edges passing too close to a parked aircraft
-                float rr = (me.Type.Radius + o.Type.Radius * 0.7f) * 0.85f + 2;
+                float rr = parked ? (me.Type.Radius + o.Type.Radius * 0.7f) * 0.85f + 2 : (me.Type.Radius + o.Type.Radius) * 0.85f;
                 foreach (var e in L.Edges)
                 {
                     if (e.Stand != null && e.Stand == me.Stand) continue;
@@ -194,8 +197,8 @@ public sealed partial class Simulation
                         if (!ac.LineUpClr && !ac.TakeoffClr) c.Add(new Cmd($"Aufrollen und warten {ac.Rwy!.Ident}", "U", () => LineUp(ac)));
                         if (ac.Request == Req.Departure && !ac.Standby) c.Add(new Cmd("Halten vor der Piste (Standby)", "S", () => StandbyCmd(ac)));
                     }
-                    else if (ac.TakeoffClr && ac.Rwy != null)
-                        c.Add(new Cmd("Startfreigabe widerrufen", "A", () => CancelTakeoff(ac), false, true));
+                    else if ((ac.TakeoffClr || ac.LineUpClr) && ac.Rwy != null)
+                        c.Add(new Cmd(ac.TakeoffClr ? "Startfreigabe widerrufen" : "Line-up widerrufen", "A", () => CancelTakeoff(ac), false, true));
                     AddCrossing(ac, c);
                     AddHold(ac, c);
                     if (ac.Via.Count > 0) c.Add(new Cmd("Neue Route (über Wegpunkte)", "N", () => TaxiToRunway(ac, ac.Rwy!), true));
@@ -504,9 +507,17 @@ public sealed partial class Simulation
             Readback(ac, "Stopping", "Stopping");
             return;
         }
+        if (ac.TakeoffClr)
+        {
+            Atc(ac, "hold position, cancel take-off clearance", "hold position, cancel take off, I say again, cancel take off");
+            Readback(ac, "Holding, take-off clearance cancelled", "Holding position");
+        }
+        else
+        {
+            Atc(ac, "hold short, cancel line-up clearance", "hold short, cancel line up");
+            Readback(ac, "Holding short", "Holding short");
+        }
         ac.TakeoffClr = false;
-        Atc(ac, "hold position, cancel take-off clearance", "hold position, cancel take off, I say again, cancel take off");
-        Readback(ac, "Holding, take-off clearance cancelled", "Holding position");
         if (ac.Phase == Phase.TaxiOut)
         {
             // still short of the holding point: the runway is free again for others (a take-off clearance includes line-up)

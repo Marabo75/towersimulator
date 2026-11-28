@@ -14,7 +14,6 @@ public sealed partial class Simulation
     }
 
     readonly Dictionary<Aircraft, Upcoming> _upc = new();
-
     static long Key(int a, int b) => ((long)a << 32) | (uint)b;
 
     void BuildUpcoming()
