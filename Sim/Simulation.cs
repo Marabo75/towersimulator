@@ -1048,6 +1048,13 @@ public sealed partial class Simulation
 
     Func<int, float?> EntryCost(RunwayEnd end)
     {
+        var res = EntryCosts(end);
+        return n => res.TryGetValue(n, out float c) ? c : null;
+    }
+
+    /// <summary>Runway entries a departure may use (full length or intersections with most of the runway left), with their cost.</summary>
+    public Dictionary<int, float> EntryCosts(RunwayEnd end)
+    {
         var r = end.Rwy;
         var entries = new Dictionary<int, float>();
         float minA = float.MaxValue;
@@ -1062,7 +1069,7 @@ public sealed partial class Simulation
         var res = entries.Where(kv => kv.Value <= MathF.Max(minA + 200, r.Length * 0.22f))
                          .ToDictionary(kv => kv.Key, kv => MathF.Max(0, kv.Value - minA) * 2.5f);
         if (res.Count == 0) res = entries.ToDictionary(kv => kv.Key, kv => kv.Value * 2.5f);
-        return n => res.TryGetValue(n, out float c) ? c : null;
+        return res;
     }
 
     // ------------------------------------------------------------------ departures

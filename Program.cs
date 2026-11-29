@@ -134,6 +134,7 @@ public static class Program
                         voice.Enabled = persist && settings.Voice && voice.Available;
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
                         if (args.Contains("--menu")) tower.DebugMenu();
+                        if (args.Contains("--plan")) tower.DebugPlan(0.5f);
                         if (ArgVal(args, "--focus") is string fcs) tower.DebugFocusOn(fcs, 1.4f);
                         if (ArgVal(args, "--zoom") is string z) tower.DebugFocus(float.Parse(z, System.Globalization.CultureInfo.InvariantCulture), args.Contains("--select"));
                         screen = Screen.Tower;

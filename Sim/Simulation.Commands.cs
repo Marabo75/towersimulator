@@ -65,12 +65,14 @@ public sealed partial class Simulation
 
     HashSet<Runway> ArrRunways() => ArrEnds.Select(e => e.Rwy).ToHashSet();
 
-    public GroundRoute? PlanToRunway(Aircraft ac, RunwayEnd end, (int, int)? from = null)
+    public GroundRoute? PlanToRunway(Aircraft ac, RunwayEnd end, (int, int)? from = null, int? fixedEntry = null)
     {
         var (start, prev) = from ?? GraphStart(ac);
+        // a fixed entry (chosen by the controller) or the cheapest of the allowed ones
+        Func<int, float?> target = fixedEntry is int en ? (n => n == en ? 0 : null) : EntryCost(end);
         if (start < 0) return null;
-        var path = Router.FindVia(L, start, prev, ac.Via, EntryCost(end), new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() });
-        if (path == null && prev >= 0) { path = Router.FindVia(L, start, -1, ac.Via, EntryCost(end), new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() }); if (path != null) prev = -1; }
+        var path = Router.FindVia(L, start, prev, ac.Via, target, new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() });
+        if (path == null && prev >= 0) { path = Router.FindVia(L, start, -1, ac.Via, target, new Router.Options { AvoidRunway = end.Rwy, AllowStand1 = ac.Phase == Phase.AtStand ? ac.Stand : null, Extra = FlowCost(ac), AvoidCrossing = ArrRunways() }); if (path != null) prev = -1; }
         if (path == null) return null;
         var pts = new List<Vector2> { ac.Pos };
         var ids = new List<int> { -1 };
@@ -406,9 +408,31 @@ public sealed partial class Simulation
         ac.Timer = T + 90 + Rng.Next(0, 60);
     }
 
-    void TaxiToRunway(Aircraft ac, RunwayEnd end)
+    /// <summary>
+    /// The controller's own taxi route: through the waypoints in <see cref="Aircraft.Via"/> to the runway (and entry) or,
+    /// for arrivals, to the stand. Clears the waypoints afterwards.
+    /// </summary>
+    public bool ManualTaxi(Aircraft ac, RunwayEnd? end, int? entry)
     {
-        var route = PlanToRunway(ac, end);
+        bool dep = !ac.IsArrival && ac.Phase is Phase.ReadyTaxi or Phase.TaxiOut;
+        if (dep && end != null)
+        {
+            if (PlanToRunway(ac, end, null, entry) == null) return false;
+            TaxiToRunway(ac, end, entry);
+        }
+        else if (ac.Phase is Phase.Vacated or Phase.TaxiIn)
+        {
+            if (PlanToStand(ac) == null) return false;
+            TaxiToStand(ac);
+        }
+        else return false;
+        ac.Via.Clear();
+        return true;
+    }
+
+    void TaxiToRunway(Aircraft ac, RunwayEnd end, int? entry = null)
+    {
+        var route = PlanToRunway(ac, end, null, entry);
         if (route == null) { Sys($"Keine Rollroute zur Piste {end.Ident} gefunden.", MsgKind.Warning); return; }
         bool re = ac.Phase == Phase.TaxiOut;
         ac.Rwy = end;

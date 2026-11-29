@@ -65,6 +65,7 @@ dann „Tower übernehmen“ oder Enter.
 | Tab | nächstes Flugzeug mit offener Anfrage |
 | Enter | empfohlene Anweisung (blau hervorgehoben) |
 | Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende, E Ausweichen für ein entgegenkommendes Flugzeug, S Standby, A Line-up/Startfreigabe widerrufen) |
+| K | **Rollroute selbst planen** (siehe unten) |
 | Strg+Klick auf Rollweg | Wegpunkt für die Rollroute setzen (Vorschau in Magenta), Rücktaste entfernt |
 | Mausrad / Ziehen | Zoom / Verschieben |
 | Leertaste, 1–4 | Pause, Zeitraffer 1×/2×/4×/8× |
@@ -95,6 +96,13 @@ einer 6-Minuten-Zeitleiste (grün: Landefreigabe erteilt, orange: Freigabe fäll
 Abstand); darunter die **Abflugfolge** je Startbahn mit der Zeit, ab der der Start möglich ist (Tooltip nennt den Grund:
 Staffelung, Wirbelschleppe, Landung, kreuzender Anflug …). Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
 sobald die Freigabe erteilt ist.
+
+**Rollroute selbst planen (K):** Statt nur die Startbahn vorzugeben, legst du den Weg fest – nach dem Pushback, für
+rollende Abflüge (solange keine Line-up-/Startfreigabe besteht) und für Ankünfte zum Stand. Klicks auf Rollwege setzen
+nummerierte Wegpunkte (der Router verbindet sie, ein Klick pro gewünschtem Rollweg genügt), ein Klick auf eine aktive
+Startbahn wählt Piste und Einstieg (die erlaubten Einstiege sind grün markiert). Die Planungsleiste zeigt die Route mit
+Rollwegen, Länge und zu kreuzenden Pisten; Rechtsklick oder Rücktaste nimmt den letzten Punkt zurück, Enter gibt genau
+diese Route frei, Esc bricht ab.
 
 **Notfälle** (auf der Weltkarte abschaltbar): Etwa alle 30–60 Minuten meldet ein Anflug einen Notfall. Bei **PAN PAN**
 (medizinisch) will er Vorrang bei der Landung. Bei **MAYDAY** (Triebwerksausfall) bleibt er nach der Landung auf der

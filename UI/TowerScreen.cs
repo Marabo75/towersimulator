@@ -3,7 +3,7 @@ using Raylib_cs;
 
 namespace TowerSim;
 
-public sealed class TowerScreen
+public sealed partial class TowerScreen
 {
     readonly Simulation _sim;
     readonly AirportLayout L;
@@ -34,6 +34,8 @@ public sealed class TowerScreen
 
     public void DebugSpeed(float s) => _speed = s;
     public void DebugMenu() { _confirmExit = true; _confirmJustOpened = true; }
+    /// <summary>Test: select the first aircraft that can be planned and open the planner.</summary>
+    public void DebugPlan(float scale) { var a = _sim.Traffic.FirstOrDefault(x => CanPlan(x) && !x.IsArrival) ?? _sim.Traffic.FirstOrDefault(CanPlan); if (a == null) return; _sel = a; _cam = a.Pos; _scale = scale; StartPlan(); }
     public void DebugFocusOn(string cs, float scale) { var a = _sim.Traffic.FirstOrDefault(x => x.Callsign == cs); if (a != null) { _cam = a.Pos; _scale = scale; _sel = a; } }
 
     public void DebugFocus(float scale, bool select)
@@ -81,6 +83,7 @@ public sealed class TowerScreen
         Raylib.EndScissorMode();
         DrawAlerts();
         DrawSequence();
+        DrawPlanBar();
 
         DrawTopBar(W);
         DrawStrips(new Rectangle(0, TopH, LeftW, H - TopH));
@@ -96,6 +99,7 @@ public sealed class TowerScreen
     void HandleKeys()
     {
         if (_confirmExit) return;
+        if (HandlePlanKeys()) return;
         if (Raylib.IsKeyPressed(KeyboardKey.Space)) _paused = !_paused;
         if (Raylib.IsKeyPressed(KeyboardKey.One)) _speed = 1;
         if (Raylib.IsKeyPressed(KeyboardKey.Two)) _speed = 2;
@@ -143,7 +147,7 @@ public sealed class TowerScreen
     void HandleMap()
     {
         var m = Raylib.GetMousePosition();
-        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn) && !Ui.MouseIn(_seqCard);
+        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn) && !Ui.MouseIn(_seqCard) && !Ui.MouseIn(_planBar);
         _hover = inMap && !_dragging ? Pick(m) : null;
         if (inMap)
         {
@@ -169,8 +173,9 @@ public sealed class TowerScreen
         if (_dragging && !down)
         {
             _dragging = false;
-            if (Vector2.Distance(m, _dragStart) < 4 && Raylib.IsMouseButtonReleased(MouseButton.Left))
-                MapClick(m);
+            if (Vector2.Distance(m, _dragStart) < 4 && _plan && Raylib.IsMouseButtonReleased(MouseButton.Right)) PlanUndo();
+            else if (Vector2.Distance(m, _dragStart) < 4 && Raylib.IsMouseButtonReleased(MouseButton.Left))
+                { if (_plan) PlanClick(m); else MapClick(m); }
         }
     }
 
@@ -434,6 +439,7 @@ public sealed class TowerScreen
                 Raylib.DrawLineEx(W2S(hp + n), W2S(hp - n), 4, h.Cleared ? Ui.Good : Ui.Bad);
             }
         }
+        if (_plan) { DrawPlan(); return; }
         // preview of the taxi instruction
         int key = _sel.Id * 1000 + (int)_sel.Phase * 10 + _sel.Via.Count;
         if (_previewKey != key || Raylib.GetTime() - _previewAt > 1.0)
@@ -1169,7 +1175,22 @@ public sealed class TowerScreen
         y += 46;
 
         var cmds = _sim.Commands(a);
-        Ui.Caption("Anweisungen", x, y); y += 18;
+        if (_plan && _planAc == a)
+        {
+            var pr = new Rectangle(x - 4, y, w + 8, 46);
+            Ui.Round(pr, 6, Ui.Alpha(Ui.Magenta, 0.12f));
+            Ui.RoundLines(pr, 6, 1, Ui.Alpha(Ui.Magenta, 0.6f));
+            Ui.Text("Route wird geplant", x + 6, y + 6, 14, Ui.Magenta, FontKind.Semi);
+            Ui.Text("Karte anklicken · Enter gibt frei · Esc bricht ab", x + 6, y + 25, 12, Ui.Text2);
+            return;
+        }
+        if (CanPlan(a))
+        {
+            if (Ui.Button(new Rectangle(x - 4, y, w + 8, 34), a.IsArrival ? "Route zum Stand selbst planen" : "Route zur Piste selbst planen", key: "K",
+                    tip: "Rollweg festlegen: Rollwege anklicken, Startbahn/Einstieg anklicken, Enter gibt frei")) StartPlan();
+            y += 39;
+        }
+        if (cmds.Count == 0) { Ui.Text("Keine Anweisung nötig.", x, y + 2, 13, Ui.Text3); y += 22; }
         if (cmds.Count == 0) { Ui.Text("Keine Anweisung nötig.", x, y + 2, 13, Ui.Text3); y += 22; }
         foreach (var c in cmds)
         {
@@ -1181,7 +1202,7 @@ public sealed class TowerScreen
         if (a.IsGround && a.Phase is not (Phase.Parked or Phase.AtStand or Phase.TakeoffRoll) && y + 34 < maxY)
         {
             y += 2;
-            Ui.Text("Strg+Klick auf Karte: Wegpunkt  ·  Rücktaste: entfernen", x, y, 11, Ui.Text3); y += 16;
+            Ui.Text("K: Route selbst planen  ·  Strg+Klick: einzelner Wegpunkt", x, y, 11, Ui.Text3); y += 16;
             if (a.Via.Count > 0) Ui.Text($"{a.Via.Count} Wegpunkt(e) – mit Rollanweisung übernehmen", x, y, 11, Ui.Magenta);
         }
     }
@@ -1196,6 +1217,7 @@ public sealed class TowerScreen
             ("Tab", "nächste offene Anfrage"),
             ("Enter", "empfohlene Anweisung"),
             ("A–Z", "Befehl per Kürzel"),
+            ("K", "Rollroute selbst planen"),
             ("Strg", "+ Klick: Rollweg-Wegpunkt"),
             ("Space", "Pause"),
             ("1–4", "Zeitraffer 1× / 2× / 4× / 8×"),

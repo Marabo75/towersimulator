@@ -77,6 +77,7 @@ public static class SelfTest
         RadioMsg? lastMsg = null;
         int pushCmds = 0;
         var depWhy = new Dictionary<string, double>();
+        var planStats = new Dictionary<string, int>(); var planRng = new Random(seed);   // --plantest
         var lastWende = new Dictionary<Aircraft, double>();
         var wendeTries = new Dictionary<Aircraft, int>();
         int wendeCmds = 0, giveWayCmds = 0;        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
@@ -206,6 +207,24 @@ public static class SelfTest
                             Do(sim, ac, "kreuzen");
                         else auto[ac] = sim.T;
                         break;
+                    case Req.Taxi when args.Contains("--plantest") && ac.Phase == Phase.ReadyTaxi && ac.Rwy != null:
+                        {
+                            // controller-planned route: a random taxiway node 300-1500 m away as waypoint and a random allowed entry;
+                            // the issued route must pass the waypoint and end at that entry
+                            var cand = L.Nodes.Where(n => n.OnRunway == null && n.StandOf == null && n.Edges.Any(ei => L.Edges[ei].Kind == EdgeKind.Taxiway) &&
+                                                          System.Numerics.Vector2.Distance(n.P, ac.Pos) is var dd && dd > 300 && dd < 1500).ToList();
+                            var entries = sim.EntryCosts(ac.Rwy).Keys.ToList();
+                            int? via = cand.Count > 0 ? cand[planRng.Next(cand.Count)].Id : null;
+                            int? entry = entries.Count > 0 ? entries[planRng.Next(entries.Count)] : null;
+                            if (via is int v) ac.Via.Add(v);
+                            bool ok = sim.ManualTaxi(ac, ac.Rwy, entry);
+                            if (!ok) { ac.Via.Clear(); planStats["no route"] = planStats.GetValueOrDefault("no route") + 1; var p0 = sim.Commands(ac).FirstOrDefault(c => c.Primary); p0?.Run(); break; }
+                            var ids = ac.Route!.NodeIds;
+                            planStats["ok"] = planStats.GetValueOrDefault("ok") + 1;
+                            if (via is int v2 && !ids.Contains(v2)) planStats["via missed"] = planStats.GetValueOrDefault("via missed") + 1;
+                            if (entry is int en && ac.Route.EndNode != en) planStats["entry missed"] = planStats.GetValueOrDefault("entry missed") + 1;
+                            break;
+                        }
                     default:
                         var p = sim.Commands(ac).FirstOrDefault(c => c.Primary);
                         p?.Run();
@@ -221,6 +240,7 @@ public static class SelfTest
             }
         }
         foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
+        if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
         Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}");
