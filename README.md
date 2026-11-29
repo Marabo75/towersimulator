@@ -55,7 +55,16 @@ Rechts unten legst du pro Pistenrichtung fest, ob dort gelandet (ARR) und/oder g
 „nach Wind“ wählt automatisch eine Konfiguration: Innerhalb der Windgrenzen (Rückenwind bis 5 kt,
 Seitenwind bis 20 kt, Böen eingerechnet) die Richtung mit den meisten Pisten. Eine Piste ohne passende
 Abrollwege in Landerichtung wird nur für Starts genutzt, und Abflüge meiden gemischt genutzte Pisten,
-solange eine reine Startpiste offen ist.
+solange eine reine Startpiste offen ist. Unter jeder aktiven Piste steht ihr Status (FREI, BELEGT oder
+FREIGABE mit Rufzeichen – Klick wählt das Flugzeug aus), dazu der Countdown zur nächsten Landung bzw.
+die Zeit seit dem letzten Start. Bei nur einer Pistenrichtung (z. B. LOWW) wird auf einer Piste gelandet
+und von einer zweiten, nicht kreuzenden gestartet.
+
+**Bildschirm:** Links die Kontrollstreifen (Ankunft/Abflug, mit Wartezeit offener Anfragen), rechts das
+ausgewählte Flugzeug mit seinen Anweisungen, unten der Funkverkehr (Klick auf eine Zeile wählt das
+Flugzeug). Oben auf der Karte erscheinen Alarmkarten für fehlende Landefreigaben, Landungen auf eine
+belegte Piste, gegenseitige Blockaden und lange stehende Flugzeuge; ein Klick springt zum Flugzeug.
+Die Windrose zeigt Wind und aktive Pisten.
 
 ## Simulierte Abläufe und Regeln
 
