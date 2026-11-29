@@ -305,6 +305,7 @@ public sealed class WorldMapScreen
             if (hov || hovDel || confirm) Ui.Round(rr, 6, confirm ? Ui.Alpha(Ui.Bad, 0.15f) : Ui.Surface);
             Ui.Text(g.Airport, rr.X + 10, rr.Y + 6, 17, Ui.Yellow, FontKind.Display);
             Ui.Text(Ui.Fit(g.AirportName, rr.Width - 150, 13, FontKind.Semi), rr.X + 66, rr.Y + 5, 13, Ui.Text1, FontKind.Semi);
+            if (g.Auto) Ui.Badge("AUTO", del.X - 50, rr.Y + 6, Ui.Accent, null, 10, 16);
             string sub = confirm ? "Nochmal × klicken zum Löschen"
                 : $"{g.SavedAt:dd.MM. HH:mm} · {(int)(g.T / 60)} min · {g.Score} Punkte · {g.Aircraft.Count} Lfz";
             Ui.Text(Ui.Fit(sub, rr.Width - 110, 11), rr.X + 66, rr.Y + 25, 11, confirm ? Ui.Bad : Ui.Text2);

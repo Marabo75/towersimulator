@@ -10,6 +10,7 @@ namespace TowerSim;
 public sealed class SaveGame
 {
     public int Format = 1;
+    public bool Auto;   // rolling autosave (one per airport)
     public string GameVersion = "";
     public DateTime SavedAt;
     public string Airport = "", AirportName = "";

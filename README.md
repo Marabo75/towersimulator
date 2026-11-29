@@ -21,7 +21,9 @@ Entwickler-Build (`bin\…`) wird nur auf die neue Version hingewiesen.
 
 **Speichern und Laden:** Im Tower speichert F5 (oder „Sichern“ bzw. das Menü unter Esc) die laufende Schicht
 mit allen Flugzeugen, Freigaben, Rollrouten, Pistenbetrieb, Wetter und Punkten. Gespeicherte Schichten stehen
-auf der Weltkarte unter dem Suchfeld: Klick setzt die Schicht fort, × löscht sie (zweimal klicken). Ein
+auf der Weltkarte unter dem Suchfeld: Klick setzt die Schicht fort, × löscht sie (zweimal klicken). Zusätzlich
+sichert das Spiel alle 5 Minuten Simulationszeit und beim Beenden der Schicht automatisch (ein Autosave pro
+Flughafen, in der Liste mit „AUTO“ markiert). Ein
 Spielstand passt nur zu dem Flughafenlayout, auf dem er entstand – wird das Layout neu aus OpenStreetMap
 geladen, lässt sich ein älterer Spielstand dieses Flughafens nicht mehr öffnen.
 
@@ -78,7 +80,10 @@ und von einer zweiten, nicht kreuzenden gestartet.
 ausgewählte Flugzeug mit seinen Anweisungen, unten der Funkverkehr (Klick auf eine Zeile wählt das
 Flugzeug). Oben auf der Karte erscheinen Alarmkarten für fehlende Landefreigaben, Landungen auf eine
 belegte Piste, gegenseitige Blockaden und lange stehende Flugzeuge; ein Klick springt zum Flugzeug.
-Die Windrose zeigt Wind und aktive Pisten.
+Die Windrose zeigt Wind und aktive Pisten. Oben links zeigt die **Anflugsequenz** je Landebahn alle Anflüge auf
+einer 6-Minuten-Zeitleiste (grün: Landefreigabe erteilt, orange: Freigabe fällig, rot markiert: weniger als 70 s
+Abstand); Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
+sobald die Freigabe erteilt ist.
 
 ## Simulierte Abläufe und Regeln
 

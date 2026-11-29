@@ -26,7 +26,7 @@ public sealed class TowerScreen
 
     public TowerScreen(Simulation sim, Density density = Density.Medium)
     {
-        _sim = sim; L = sim.L; _density = density;
+        _sim = sim; L = sim.L; _density = density; _lastAutosave = sim.T;
         ResetView();
     }
 
@@ -63,6 +63,7 @@ public sealed class TowerScreen
 
         float dt = Raylib.GetFrameTime();
         if (!_paused && !_confirmExit) _sim.Update(MathF.Min(dt, 0.1f) * _speed);
+        if (_sim.T - _lastAutosave > AutosaveEvery) SaveShift(auto: true);
         if (_sel != null && _sel.Phase == Phase.Gone) _sel = null;
 
         HandleKeys();
@@ -77,6 +78,7 @@ public sealed class TowerScreen
         DrawMapOverlay();
         Raylib.EndScissorMode();
         DrawAlerts();
+        DrawSequence();
 
         DrawTopBar(W);
         DrawStrips(new Rectangle(0, TopH, LeftW, H - TopH));
@@ -139,7 +141,7 @@ public sealed class TowerScreen
     void HandleMap()
     {
         var m = Raylib.GetMousePosition();
-        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn);
+        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn) && !Ui.MouseIn(_seqCard);
         _hover = inMap && !_dragging ? Pick(m) : null;
         if (inMap)
         {
@@ -481,8 +483,43 @@ public sealed class TowerScreen
         return a.IsArrival ? new Color(98, 178, 255, 255) : new Color(92, 222, 150, 255);
     }
 
+    /// <summary>
+    /// Lit stop bars at runway holding points in use: red in front of an aircraft without clearance, green lead-on lights
+    /// once it is cleared – as in a real tower at night (only the holds aircraft are taxiing towards are lit).
+    /// </summary>
+    void DrawStopbars()
+    {
+        if (_scale < 0.12f) return;
+        float glow = 0.55f + 0.45f * Ui.Pulse(0.7f);
+        foreach (var a in _sim.Traffic)
+        {
+            if (!a.IsGround || a.Route == null || a.Phase is Phase.Parked or Phase.AtStand or Phase.TakeoffRoll or Phase.Landing) continue;
+            var r = a.Route;
+            float nose = a.Type.LengthM * 0.5f + 3;
+            foreach (var h in r.Holds)
+            {
+                if (h.S < a.S + nose - 5 || h.S > a.S + 350) continue;
+                var p = r.PointAt(h.S); var d = r.DirAt(h.S); var n = new Vector2(-d.Y, d.X);
+                var col = h.Cleared ? Ui.Good : Ui.Bad;
+                float rad = Math.Clamp(0.9f * _scale, 1.5f, 4f);
+                for (int i = -3; i <= 3; i++)
+                {
+                    var q = W2S(p + n * (i * 3.6f));
+                    Raylib.DrawCircleV(q, rad * 2.6f, Ui.Alpha(col, 0.16f * glow));
+                    Raylib.DrawCircleV(q, rad, Ui.Alpha(Ui.Lerp(col, Color.White, 0.35f), glow));
+                }
+                if (h.Cleared)
+                    // green lead-on lights along the centre line onto the runway
+                    for (float s = 8; s < 70; s += 10)
+                        Raylib.DrawCircleV(W2S(r.PointAt(h.S + s)), rad * 0.8f, Ui.Alpha(Ui.Good, 0.75f * glow));
+                break;   // only the next hold ahead
+            }
+        }
+    }
+
     void DrawTraffic()
     {
+        DrawStopbars();
         float pulse = Ui.Pulse(1.4f);
         // parked first, then ground, then airborne
         foreach (var a in _sim.Traffic.OrderBy(a => a.Phase == Phase.Parked ? 0 : a.IsGround ? 1 : 2))
@@ -628,6 +665,83 @@ public sealed class TowerScreen
         }
     }
 
+    // ======================================================================== arrival sequence
+
+    readonly List<(Rectangle r, Aircraft a)> _seqHits = new();
+    Rectangle _seqCard;
+
+    /// <summary>
+    /// Arrival manager strip, top left of the map: one 6-minute time line per landing runway with every aircraft on final
+    /// at its time over the threshold. Green = cleared to land, orange = clearance due, blue = later; the gap to the one
+    /// ahead is shown when it gets tight.
+    /// </summary>
+    void DrawSequence()
+    {
+        _seqHits.Clear();
+        var ends = _sim.ArrEnds.ToList();
+        if (ends.Count == 0) return;
+        const float Span = 360;
+        float w = 360, rowH = 34;
+        var card = new Rectangle(_map.X + 12, _map.Y + 12, w, 26 + ends.Count * rowH + 16);
+        _seqCard = card;
+        Ui.Round(card, 8, new Color(8, 10, 14, 200));
+        Ui.RoundLines(card, 8, 1, Ui.Border);
+        Ui.Caption("Anflugsequenz", card.X + 10, card.Y + 8);
+        float tx0 = card.X + 52, tx1 = card.X + w - 12;
+        float X(float sec) => tx0 + (tx1 - tx0) * Math.Clamp(sec / Span, 0, 1);
+        float y = card.Y + 26;
+        foreach (var e in ends)
+        {
+            Ui.Text(e.Ident, card.X + 10, y + 9, 15, Ui.Text1, FontKind.Display);
+            float ly = y + 22;
+            Raylib.DrawLineEx(new Vector2(tx0, ly), new Vector2(tx1, ly), 1, Ui.Border);
+            for (int m = 0; m <= 6; m++) Raylib.DrawLineEx(new Vector2(X(m * 60), ly - 3), new Vector2(X(m * 60), ly + 3), 1, Ui.Text3);
+            var arr = _sim.Traffic.Where(a => a.Phase == Phase.Final && a.Rwy == e).Select(a => (a, eta: _sim.EtaSeconds(a))).OrderBy(x => x.eta).ToList();
+            float lastLabelX = -999; float? prevEta = null;
+            int row = 0;
+            foreach (var (a, eta) in arr)
+            {
+                float px = X(eta);
+                var col = a.LandClr ? Ui.Good : eta < 75 ? Ui.Warn : Ui.Accent;
+                if (a == _sel) col = Ui.Yellow;
+                // gap to the aircraft ahead, flagged when under 70 s
+                if (prevEta is float pe && eta - pe < 70)
+                {
+                    float gx = (X(pe) + px) / 2;
+                    Raylib.DrawLineEx(new Vector2(X(pe), ly), new Vector2(px, ly), 2, Ui.Alpha(Ui.Bad, 0.7f));
+                    Ui.Text($"{eta - pe:0}s", gx - 8, ly + 3, 9, Ui.Bad, FontKind.Mono);
+                }
+                Raylib.DrawTriangle(new Vector2(px, ly - 1), new Vector2(px - 5, ly - 9), new Vector2(px + 5, ly - 9), col);
+                // labels alternate between two heights when they would overlap
+                row = px - lastLabelX < 52 ? 1 - row : 0;
+                string lab = a.Callsign;
+                float lw = Ui.Measure(lab, 10, FontKind.MonoBold).X;
+                float lyy = ly - 20 - row * 10;
+                Ui.Text(lab, px - lw / 2, lyy, 10, col, FontKind.MonoBold);
+                lastLabelX = px;
+                _seqHits.Add((new Rectangle(px - lw / 2 - 2, lyy - 2, lw + 4, ly - lyy + 4), a));
+                prevEta = eta;
+            }
+            if (arr.Count == 0) Ui.Text("keine Anflüge", tx0 + 6, ly - 15, 10, Ui.Text3);
+            y += rowH;
+        }
+        // minute scale under the last time line
+        for (int m = 0; m <= 6; m++)
+        {
+            string t = m == 6 ? "6 min" : $"{m}";
+            float tw = Ui.Measure(t, 10, FontKind.Mono).X;
+            Ui.Text(t, m == 6 ? X(m * 60) - tw + 3 : X(m * 60) - tw / 2, y - 6, 10, Ui.Text3, FontKind.Mono);
+        }
+        var mouse = Raylib.GetMousePosition();
+        foreach (var (r, a) in _seqHits)
+            if (Raylib.CheckCollisionPointRec(mouse, r))
+            {
+                Ui.Tip($"{a.Callsign} · {a.Type.Icao}/{a.Type.WakeLetter} · {_sim.EtaSeconds(a):0} s bis zur Schwelle · {(a.LandClr ? "Landefreigabe erteilt" : "ohne Landefreigabe")}");
+                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { Ui.ClickConsumed = true; _sel = a; _previewAt = 0; }
+                break;
+            }
+    }
+
     // ======================================================================== alerts
 
     sealed record Alert(Aircraft Ac, string Title, string Detail, bool Severe, double Order);
@@ -670,8 +784,11 @@ public sealed class TowerScreen
         _alertRects.Clear();
         var alerts = CollectAlerts();
         if (alerts.Count == 0) return;
-        float w = MathF.Min(460, _map.Width - 260);
-        float x = _map.X + (_map.Width - w) / 2, y = _map.Y + (_paused ? 56 : 12);
+        // free band between the arrival sequence (top left) and the wind rose (top right); below the sequence if too narrow
+        float left = _seqCard.Width > 0 ? _seqCard.X + _seqCard.Width + 12 : _map.X + 12, right = _map.X + _map.Width - 116;
+        float w = MathF.Min(460, right - left);
+        float x = left + (right - left - w) / 2, y = _map.Y + (_paused ? 56 : 12);
+        if (w < 280) { w = MathF.Min(460, _map.Width - 140); x = _map.X + 12; y = _seqCard.Y + _seqCard.Height + 8; }
         float pulse = Ui.Pulse(1.6f);
         foreach (var al in alerts)
         {
@@ -1139,16 +1256,23 @@ public sealed class TowerScreen
         }
     }
 
-    void SaveShift()
+    void SaveShift(bool auto = false)
     {
         try
         {
-            string path = Path.Combine(SaveGame.Folder, $"{_sim.Apt.Code}_{DateTime.Now:yyyyMMdd_HHmmss}.json");
-            _sim.ToSave(_density).Write(path);
-            Toast($"Schicht gespeichert – {_sim.Apt.Code}, {_sim.Utc:HH:mm}Z, {_sim.Score} Punkte", false);
+            // one rolling autosave per airport; manual saves get a time stamp
+            string name = auto ? $"{_sim.Apt.Code}_autosave.json" : $"{_sim.Apt.Code}_{DateTime.Now:yyyyMMdd_HHmmss}.json";
+            var g = _sim.ToSave(_density);
+            g.Auto = auto;
+            g.Write(Path.Combine(SaveGame.Folder, name));
+            _lastAutosave = _sim.T;
+            if (!auto) Toast($"Schicht gespeichert – {_sim.Apt.Code}, {_sim.Utc:HH:mm}Z, {_sim.Score} Punkte", false);
         }
         catch (Exception ex) { Toast("Speichern fehlgeschlagen: " + ex.Message, true); }
     }
+
+    double _lastAutosave;
+    const double AutosaveEvery = 300;   // simulated seconds
 
     void Toast(string s, bool error) { _toast = s; _toastErr = error; _toastAt = Raylib.GetTime(); }
 
@@ -1190,7 +1314,7 @@ public sealed class TowerScreen
         float bw = (r.Width - 48 - 16) / 3, by = r.Y + r.Height - 62;
         if (Ui.Button(new Rectangle(r.X + 24, by, bw, 40), "Weiter", primary: true, key: "Esc")) _confirmExit = false;
         if (Ui.Button(new Rectangle(r.X + 32 + bw, by, bw, 40), "Speichern", key: "F5")) SaveShift();
-        if (Ui.Button(new Rectangle(r.X + 40 + 2 * bw, by, bw, 40), "Beenden", danger: true, tip: "Zurück zur Weltkarte – nicht gespeicherter Verkehr geht verloren")) ExitRequested = true;
+        if (Ui.Button(new Rectangle(r.X + 40 + 2 * bw, by, bw, 40), "Beenden", danger: true, tip: "Zurück zur Weltkarte – der Stand bleibt als Autosave erhalten")) { SaveShift(auto: true); ExitRequested = true; }
         if (Raylib.IsKeyPressed(KeyboardKey.F5)) SaveShift();
         if (_confirmJustOpened) _confirmJustOpened = false;
         else if (Raylib.IsKeyPressed(KeyboardKey.Escape)) _confirmExit = false;

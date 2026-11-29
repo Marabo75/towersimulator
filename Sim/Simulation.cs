@@ -324,6 +324,9 @@ public sealed partial class Simulation
         return best;
     }
 
+    /// <summary>Seconds until an aircraft on final reaches its threshold.</summary>
+    public float EtaSeconds(Aircraft a) => a.Phase == Phase.Final && a.Rwy != null ? TimeToThreshold(a.Type, MathF.Max(0, a.Dist), a.Rwy) : 0;
+
     /// <summary>Seconds since the last take-off from this runway, or null if there was none yet.</summary>
     public double? SinceTakeoff(Runway r) => _lastTakeoff.TryGetValue(r, out var l) ? T - l.t : null;
 
