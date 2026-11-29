@@ -16,6 +16,20 @@ public static class Program
     public static void Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--selftest") { SelfTest.Run(args.Skip(1).ToArray()); return; }
+        if (args.Length > 0 && args[0] == "--check-update")
+        {
+            // headless: check, download and unpack (no install) – for testing the updater
+            Updater.CheckInBackground();
+            while (Updater.Status == Updater.State.Checking) Thread.Sleep(100);
+            Console.WriteLine($"installed {Updater.Current}, latest {Updater.Latest?.Tag ?? "-"}, status {Updater.Status} {Updater.Error}");
+            if (Updater.Status == Updater.State.Available && args.Contains("--download"))
+            {
+                Updater.DownloadInBackground();
+                while (Updater.Status == Updater.State.Downloading) Thread.Sleep(200);
+                Console.WriteLine($"download: {Updater.Status} {Updater.Error}");
+            }
+            return;
+        }
 
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint);
@@ -25,6 +39,9 @@ public static class Program
         Raylib.SetTargetFPS(60);
         Rlgl.DisableBackfaceCulling();
         Ui.Init();
+        if (ArgVal(args, "--make-icon") is string icoPath) { Logo.WriteIco(icoPath, 16, 24, 32, 48, 64, 128, 256); Raylib.CloseWindow(); return; }
+        { var icon = Logo.Render(64); Raylib.SetWindowIcon(icon); Raylib.UnloadImage(icon); }
+        Raylib.SetWindowTitle($"TowerSim {Ui.Version}");
         using var voice = new VoiceOutput();
 
         var screen = Screen.Boot;
@@ -39,32 +56,37 @@ public static class Program
             world = w; db = d;
         });
         Task<Simulation>? loadTask = null;
+        Density loadDensity = Density.Medium;
         CancellationTokenSource? cts = null;
         string? error = null;
         string? autoIcao = ArgVal(args, "--auto");
+        string? autoLoad = ArgVal(args, "--load");
         string? shot = ArgVal(args, "--shot");
         double shotAfter = double.TryParse(ArgVal(args, "--after"), System.Globalization.CultureInfo.InvariantCulture, out var sa) ? sa : 8;
         double screenStart = 0;
         Screen lastScreen = Screen.Boot;
 
-        while (!Raylib.WindowShouldClose())
+        bool quit = false;
+        while (!quit && !Raylib.WindowShouldClose())
         {
             Raylib.BeginDrawing();
             switch (screen)
             {
                 case Screen.Boot:
-                    if (bootTask!.IsCompleted)
+                    bool skip = Raylib.GetKeyPressed() != 0 || Raylib.IsMouseButtonPressed(MouseButton.Left) || (args.Length > 0 && !args.Contains("--boot"));
+                    if (bootTask!.IsCompleted && (Raylib.GetTime() > 2.8 || skip || bootTask.IsFaulted))
                     {
                         if (bootTask.IsFaulted) { error = bootTask.Exception?.GetBaseException().Message; DrawStatus("Fehler beim Laden der Grunddaten: " + error + "\nInternetverbindung prüfen und neu starten.", false); break; }
                         worldScreen = new WorldMapScreen(db!, world!);
                         screen = Screen.World;
                         goto case Screen.World;
                     }
-                    DrawStatus(GetStatus(), true);
+                    DrawSplash(bootTask.IsCompleted ? "Bereit" : GetStatus());
                     break;
 
                 case Screen.World:
                     worldScreen!.Frame();
+                    if (worldScreen.InstallRequested && Updater.LaunchInstaller()) { quit = true; break; }
                     if (worldScreen.StartRequested != null)
                     {
                         var apt = worldScreen.StartRequested;
@@ -73,7 +95,21 @@ public static class Program
                         var density = worldScreen.Density; bool force = worldScreen.ForceReload; bool live = worldScreen.LiveWeather;
                         worldScreen.ForceReload = false;
                         error = null;
+                        loadDensity = density;
                         loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, voice, cts.Token));
+                        screen = Screen.Loading;
+                    }
+                    else if (worldScreen.LoadRequested != null)
+                    {
+                        string path = worldScreen.LoadRequested;
+                        worldScreen.LoadRequested = null;
+                        cts = new CancellationTokenSource();
+                        error = null;
+                        SaveGame? head = null;
+                        try { head = SaveGame.Read(path); } catch (Exception ex) { error = "Spielstand unlesbar: " + ex.Message; }
+                        loadDensity = head != null ? (Density)head.Density : Density.Medium;
+                        loadTask = head == null ? Task.FromException<Simulation>(new InvalidDataException(error))
+                            : Task.Run(() => LoadSaved(head, db!, voice, cts.Token));
                         screen = Screen.Loading;
                     }
                     break;
@@ -88,7 +124,7 @@ public static class Program
                             if (Raylib.IsKeyPressed(KeyboardKey.Escape)) screen = Screen.World;
                             break;
                         }
-                        tower = new TowerScreen(loadTask.Result);
+                        tower = new TowerScreen(loadTask.Result, loadDensity);
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
                         if (ArgVal(args, "--zoom") is string z) tower.DebugFocus(float.Parse(z, System.Globalization.CultureInfo.InvariantCulture), args.Contains("--select"));
                         screen = Screen.Tower;
@@ -108,10 +144,15 @@ public static class Program
                     }
                     break;
             }
-            if (screen != lastScreen) { lastScreen = screen; screenStart = Raylib.GetTime(); }
+            if (screen != lastScreen)
+            {
+                lastScreen = screen; screenStart = Raylib.GetTime();
+                Raylib.SetWindowTitle(screen == Screen.Tower && tower != null ? $"TowerSim {Ui.Version} – {tower.Title}" : $"TowerSim {Ui.Version}");
+            }
             if (Raylib.IsKeyPressed(KeyboardKey.F12)) Raylib.TakeScreenshot($"towersim_{DateTime.Now:yyyyMMdd_HHmmss}.png");
-            bool finalScreen = autoIcao == null ? screen == Screen.World : screen == Screen.Tower;
+            bool finalScreen = args.Contains("--boot") ? screen == Screen.Boot : autoIcao == null && ArgVal(args, "--load") == null ? screen == Screen.World : screen == Screen.Tower;
             if (shot != null && finalScreen && Raylib.GetTime() - screenStart > shotAfter) { Rlgl.DrawRenderBatchActive(); Raylib.TakeScreenshot(shot); Raylib.EndDrawing(); break; }
+            if (autoLoad != null && screen == Screen.World && worldScreen != null && loadTask == null && Raylib.GetTime() - screenStart > 0.5) { worldScreen.LoadRequested = autoLoad; autoLoad = null; }
             if (autoIcao != null && screen == Screen.World && worldScreen != null && worldScreen.StartRequested == null && lastScreen == Screen.World && Raylib.GetTime() - screenStart > 0.5 && tower == null && loadTask == null)
             {
                 var a = db!.Airports.FirstOrDefault(x => x.Code.Equals(autoIcao, StringComparison.OrdinalIgnoreCase));
@@ -123,6 +164,19 @@ public static class Program
     }
 
     static string? ArgVal(string[] a, string k) { int i = Array.IndexOf(a, k); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+
+    /// <summary>Rebuilds the saved airport's layout from the OSM cache and restores the shift onto it.</summary>
+    static async Task<Simulation> LoadSaved(SaveGame g, AirportDatabase db, VoiceOutput voice, CancellationToken ct)
+    {
+        var apt = db.Airports.FirstOrDefault(a => a.Code == g.Airport) ?? throw new InvalidDataException($"Flughafen {g.Airport} nicht in der Datenbank");
+        SetStatus($"{apt.Code} – {apt.Name}\nLade gespeicherte Schicht vom {g.SavedAt:dd.MM.yyyy HH:mm} …");
+        var osm = await OsmLoader.LoadAsync(apt, BoundingBox(apt), false, s => SetStatus($"{apt.Code} – {apt.Name}\n{s}"), ct);
+        var layout = LayoutBuilder.Build(apt, osm);
+        if (!SaveGame.LayoutMatches(g, layout))
+            throw new InvalidDataException("Das Flughafen-Layout hat sich seit dem Speichern geändert (neue OSM-Daten oder neue Version) – der Spielstand passt nicht mehr.");
+        SetStatus($"{apt.Code} – {apt.Name}\nStelle Verkehr wieder her …");
+        return new Simulation(layout, db, voice, g);
+    }
 
     static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, VoiceOutput voice, CancellationToken ct)
     {
@@ -152,6 +206,40 @@ public static class Program
         s = Math.Min(s, apt.Lat - 0.027); n = Math.Max(n, apt.Lat + 0.027);
         w = Math.Min(w, apt.Lon - 0.027 / cos); e = Math.Max(e, apt.Lon + 0.027 / cos);
         return (s, w, n, e);
+    }
+
+    /// <summary>Start screen: the logo fades in with a turning radar sweep while the base data loads.</summary>
+    static void DrawSplash(string status)
+    {
+        int W = Raylib.GetScreenWidth(), H = Raylib.GetScreenHeight();
+        float t = (float)Raylib.GetTime();
+        Raylib.ClearBackground(Ui.Bg);
+        // soft radial glow behind the badge
+        var c = new Vector2(W / 2f, H / 2f - 70);
+        for (int i = 24; i >= 1; i--) Raylib.DrawCircleV(c, 60 + i * 12, new Color(77, 163, 255, 2 + (24 - i) / 3));
+        float a = Math.Clamp(t / 0.9f, 0, 1);
+        float ease = 1 - MathF.Pow(1 - a, 3);
+        Logo.Draw(c + new Vector2(0, (1 - ease) * 16), 190, ease, (t * 120) % 180);
+        // wordmark
+        int fs = 54;
+        float tw = Ui.Measure("TOWER", fs, FontKind.Display).X, sw = Ui.Measure("SIM", fs, FontKind.Display).X;
+        float wa = Math.Clamp((t - 0.4f) / 0.8f, 0, 1);
+        float x = W / 2f - (tw + sw) / 2, y = c.Y + 120;
+        Ui.Text("TOWER", x, y, fs, Ui.Alpha(Ui.Text1, wa), FontKind.Display, 2);
+        Ui.Text("SIM", x + tw + 2, y, fs, Ui.Alpha(Ui.Yellow, wa), FontKind.Display, 2);
+        string tag = "Tower-Simulator mit echten Flughäfen";
+        Ui.Text(tag, W / 2f - Ui.Measure(tag, 16).X / 2, y + 66, 16, Ui.Alpha(Ui.Text2, wa));
+        // status and indeterminate progress line
+        float sa = Math.Clamp((t - 0.8f) / 0.6f, 0, 1);
+        var bar = new Rectangle(W / 2f - 160, y + 112, 320, 3);
+        Ui.Round(bar, 1.5f, Ui.Alpha(Ui.Surface, sa));
+        float p = (t * 0.6f) % 1f, seg = bar.Width * 0.3f, x0 = bar.X + (bar.Width + seg) * p - seg;
+        float s0 = MathF.Max(bar.X, x0), s1 = MathF.Min(bar.X + bar.Width, x0 + seg);
+        if (s1 > s0) Ui.Round(new Rectangle(s0, bar.Y, s1 - s0, bar.Height), 1.5f, Ui.Alpha(Ui.Accent, sa));
+        string line = status.Split('\n')[0];
+        Ui.Text(line, W / 2f - Ui.Measure(line, 13).X / 2, bar.Y + 14, 13, Ui.Alpha(Ui.Text3, sa));
+        Ui.TextRight(Ui.Version, W - 16, H - 24, 12, Ui.Alpha(Ui.Text3, sa), FontKind.Mono);
+        Ui.Text("Daten: OurAirports · OpenStreetMap · Natural Earth · NOAA", 16, H - 24, 12, Ui.Alpha(Ui.Text3, sa * 0.8f));
     }
 
     static void DrawStatus(string text, bool spinner)

@@ -136,6 +136,9 @@ public sealed class AirportLayout
     public List<(Vector2 a, Vector2 b)> HoldBars = new();
     public List<MapLabel> TaxiLabels = new();
     public Vector2 Min, Max;
+    /// <summary>Edge splits made while the simulation runs (pushback end points), replayed in order when a saved shift is loaded.</summary>
+    public readonly List<(int Edge, Vector2 P)> Splits = new();
+    public bool RecordSplits;
 
     public IEnumerable<RunwayEnd> AllEnds => Runways.SelectMany(r => r.Ends);
 
@@ -167,6 +170,7 @@ public sealed class AirportLayout
         var e = Edges[ei];
         if (Vector2.Distance(Nodes[e.A].P, p) < 2f) return e.A;
         if (Vector2.Distance(Nodes[e.B].P, p) < 2f) return e.B;
+        if (RecordSplits) Splits.Add((ei, p));
         var n = AddNode(p);
         if (e.Rwy != null && e.Kind == EdgeKind.Runway) { n.OnRunway = e.Rwy; e.Rwy.Nodes.Add(n.Id); }
         int oldB = e.B;

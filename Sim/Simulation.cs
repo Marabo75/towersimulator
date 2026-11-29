@@ -20,7 +20,7 @@ public sealed partial class Simulation
     readonly Dictionary<Runway, (double t, Wake w)> _lastTakeoff = new();
 
     public double T;
-    public readonly DateTime StartUtc = DateTime.UtcNow;
+    public readonly DateTime StartUtc = DateTime.UtcNow;   // set by the restore constructor too
     public DateTime Utc => StartUtc.AddSeconds(T);
     public int Score, Landings, Departures, GoArounds, Incidents;
     public string Station;
@@ -36,6 +36,7 @@ public sealed partial class Simulation
     {
         Rng = seed.HasValue ? new Random(seed.Value) : new Random();
         L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice;
+        L.RecordSplits = true;
         string city = Apt.City.Length > 0 ? Apt.City : Apt.Name;
         foreach (var cut in new[] { " am ", " an der ", " im ", "/", ",", " (", "-" })
         {

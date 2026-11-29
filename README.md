@@ -10,7 +10,20 @@ Rollanweisungen, Pistenkreuzungen, Line-up, Startfreigaben und Übergabe an Depa
 dotnet run -c Release
 ```
 
-oder den fertigen Build `publish\TowerSim.exe` starten.
+oder den fertigen Build starten: `publish\TowerSim.exe`, oder das ZIP `TowerSim-win-x64.zip` aus den
+[GitHub-Releases](https://github.com/Marabo75/towersimulator/releases) entpacken.
+
+**Updates:** Beim Start fragt das Spiel bei GitHub nach dem neuesten Release (nur die öffentliche API, keine
+persönlichen Daten). Ist eine neuere Version da, erscheint unten rechts auf der Weltkarte ein Hinweis:
+„Herunterladen und installieren“ lädt das ZIP, „Jetzt neu starten und installieren“ ersetzt die Programmdateien
+und startet neu. Spielstände und Flughafendaten in `%LOCALAPPDATA%\TowerSim` bleiben erhalten. In einem
+Entwickler-Build (`bin\…`) wird nur auf die neue Version hingewiesen.
+
+**Speichern und Laden:** Im Tower speichert F5 (oder „Sichern“ bzw. das Menü unter Esc) die laufende Schicht
+mit allen Flugzeugen, Freigaben, Rollrouten, Pistenbetrieb, Wetter und Punkten. Gespeicherte Schichten stehen
+auf der Weltkarte unter dem Suchfeld: Klick setzt die Schicht fort, × löscht sie (zweimal klicken). Ein
+Spielstand passt nur zu dem Flughafenlayout, auf dem er entstand – wird das Layout neu aus OpenStreetMap
+geladen, lässt sich ein älterer Spielstand dieses Flughafens nicht mehr öffnen.
 
 Voraussetzung: .NET 10 Runtime, Internetverbindung beim ersten Laden eines Flughafens.
 
@@ -48,6 +61,7 @@ dann „Tower übernehmen“ oder Enter.
 | Leertaste, 1–4 | Pause, Zeitraffer 1×/2×/4×/8× |
 | F / Pos1 | Auswahl zentrieren / Übersicht |
 | F2 | Sprachausgabe (Windows-TTS) an/aus |
+| F5 | Schicht speichern |
 | F12 | Screenshot |
 | Esc | Auswahl aufheben / Menü |
 

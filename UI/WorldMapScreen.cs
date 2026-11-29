@@ -18,11 +18,16 @@ public sealed class WorldMapScreen
     public bool LiveWeather = true;
 
     public AirportInfo? StartRequested;
+    public string? LoadRequested;        // path of a saved shift to load
+    List<(string path, SaveGame head)> _saves = new();
+    double _savesAt = -99;
+    string? _confirmDelete;
 
     public WorldMapScreen(AirportDatabase db, WorldMapData map)
     {
         _db = db; _map = map;
         _center = new Vector2(10, MercY(48));
+        Updater.CheckInBackground();
         _zoom = 6;
     }
 
@@ -63,7 +68,10 @@ public sealed class WorldMapScreen
         Ui.MouseBlocked = false; Ui.ClickConsumed = false;
         var searchRect = new Rectangle(20, 20, 420, 44 + (_results.Count > 0 ? _results.Count * 34 + 10 : 0));
         var infoRect = new Rectangle(W - 444, 20, 424, 540);
-        bool overUi = Raylib.CheckCollisionPointRec(mouse, searchRect) || (_selected != null && Raylib.CheckCollisionPointRec(mouse, infoRect));
+        if (Raylib.GetTime() - _savesAt > 3) { _saves = SaveGame.List(); _savesAt = Raylib.GetTime(); }
+        var savesRect = new Rectangle(20, searchRect.Y + searchRect.Height + 12, 420, _saves.Count == 0 || _results.Count > 0 ? 0 : 44 + Math.Min(6, _saves.Count) * 52);
+        bool updVisible = Updater.Status is Updater.State.Available or Updater.State.Downloading or Updater.State.Ready or Updater.State.Failed;
+        bool overUi = (updVisible && Raylib.CheckCollisionPointRec(mouse, new Rectangle(W - 400, H - 160, 380, 112))) || Raylib.CheckCollisionPointRec(mouse, searchRect) || Raylib.CheckCollisionPointRec(mouse, savesRect) || (_selected != null && Raylib.CheckCollisionPointRec(mouse, infoRect));
 
         // ---- input
         if (!overUi)
@@ -166,6 +174,8 @@ public sealed class WorldMapScreen
         }
 
         DrawSearch(searchRect);
+        if (savesRect.Height > 0) DrawSaves(savesRect);
+        DrawUpdate(W, H);
         if (_selected != null) DrawInfo(infoRect);
 
         // bottom bar: hints left, credits right
@@ -186,8 +196,8 @@ public sealed class WorldMapScreen
         if (hx + cw + 40 < W) Ui.Text(credits, W - 16 - cw, H - 25, 12, Ui.Alpha(Ui.Text2, 0.7f));
         if (_selected == null)
         {
-            Ui.TextRight("TOWERSIM", W - 20, 18, 22, Ui.Yellow, FontKind.Display);
-            Ui.TextRight(Ui.Version, W - 20, 44, 12, Ui.Text3, FontKind.Mono);
+            Logo.Wordmark(W - 20 - Logo.WordmarkWidth(24), 16, 24);
+            Ui.TextRight(Ui.Version, W - 20, 50, 12, Ui.Text3, FontKind.Mono);
         }
     }
 
@@ -233,6 +243,88 @@ public sealed class WorldMapScreen
         }
     }
 
+
+    public bool InstallRequested;
+
+    /// <summary>Update notice bottom right: new version on GitHub, download progress, install and restart.</summary>
+    void DrawUpdate(int W, int H)
+    {
+        var st = Updater.Status;
+        if (st is Updater.State.Idle or Updater.State.Checking or Updater.State.UpToDate) return;
+        var rel = Updater.Latest;
+        var r = new Rectangle(W - 400, H - 34 - 14 - 112, 380, 112);
+        Ui.Shadow(r, 10, 4);
+        Ui.Card(r, new Color(14, 19, 27, 245), Ui.Alpha(st == Updater.State.Failed ? Ui.Bad : Ui.Good, 0.6f), 10);
+        float x = r.X + 16, y = r.Y + 14;
+        if (st == Updater.State.Failed)
+        {
+            Ui.Text("Update fehlgeschlagen", x, y, 15, Ui.Bad, FontKind.Semi);
+            Ui.Text(Ui.Fit(Updater.Error, r.Width - 32, 12), x, y + 24, 12, Ui.Text2);
+            if (Ui.Button(new Rectangle(x, r.Y + r.Height - 42, 140, 30), "Erneut prüfen", size: 13)) Updater.CheckInBackground();
+            return;
+        }
+        Ui.Text("Neue Version verfügbar", x, y, 15, Ui.Text1, FontKind.Semi);
+        Ui.Badge(rel!.Tag, x + Ui.Measure("Neue Version verfügbar", 15, FontKind.Semi).X + 10, y, Ui.Good);
+        Ui.Text($"installiert: {Updater.Current}  ·  {rel.ZipSize / 1048576.0:0.0} MB", x, y + 22, 12, Ui.Text2);
+        var br = new Rectangle(x, r.Y + r.Height - 44, r.Width - 32, 32);
+        if (Updater.DevBuild)
+        {
+            Ui.Text("Entwickler-Build: bitte per git aktualisieren.", x, br.Y + 8, 12, Ui.Text3);
+            return;
+        }
+        switch (st)
+        {
+            case Updater.State.Available:
+                if (Ui.Button(br, "Herunterladen und installieren", primary: true, size: 14, tip: "Lädt das Release von GitHub; installiert wird beim Neustart")) Updater.DownloadInBackground();
+                break;
+            case Updater.State.Downloading:
+                Ui.Round(br, 6, Ui.Surface);
+                Ui.Round(new Rectangle(br.X, br.Y, br.Width * Updater.Progress, br.Height), 6, Ui.Alpha(Ui.Accent, 0.6f));
+                Ui.TextCentered($"Lade … {Updater.Progress * 100:0} %", br, 13, Ui.Text1, FontKind.Semi);
+                break;
+            case Updater.State.Ready:
+                if (Ui.Button(br, "Jetzt neu starten und installieren", primary: true, size: 14)) InstallRequested = true;
+                break;
+        }
+    }
+
+    /// <summary>Saved shifts, newest first: click loads, × deletes (with confirmation).</summary>
+    void DrawSaves(Rectangle r)
+    {
+        Ui.Shadow(r, 10, 4);
+        Ui.Card(r, new Color(14, 19, 27, 242), Ui.Border, 10);
+        Ui.Caption("Gespeicherte Schichten", r.X + 16, r.Y + 14);
+        Ui.TextRight($"{_saves.Count}", r.X + r.Width - 16, r.Y + 12, 12, Ui.Text3, FontKind.Semi);
+        float y = r.Y + 38;
+        foreach (var (path, g) in _saves.Take(6))
+        {
+            var rr = new Rectangle(r.X + 6, y, r.Width - 12, 48);
+            var del = new Rectangle(rr.X + rr.Width - 34, rr.Y + 12, 24, 24);
+            bool hovDel = Ui.MouseIn(del), hov = Ui.MouseIn(rr) && !hovDel;
+            bool confirm = _confirmDelete == path;
+            if (hov || hovDel || confirm) Ui.Round(rr, 6, confirm ? Ui.Alpha(Ui.Bad, 0.15f) : Ui.Surface);
+            Ui.Text(g.Airport, rr.X + 10, rr.Y + 6, 17, Ui.Yellow, FontKind.Display);
+            Ui.Text(Ui.Fit(g.AirportName, rr.Width - 150, 13, FontKind.Semi), rr.X + 66, rr.Y + 5, 13, Ui.Text1, FontKind.Semi);
+            string sub = confirm ? "Nochmal × klicken zum Löschen"
+                : $"{g.SavedAt:dd.MM. HH:mm} · {(int)(g.T / 60)} min · {g.Score} Punkte · {g.Aircraft.Count} Lfz";
+            Ui.Text(Ui.Fit(sub, rr.Width - 110, 11), rr.X + 66, rr.Y + 25, 11, confirm ? Ui.Bad : Ui.Text2);
+            Ui.Round(del, 5, hovDel ? Ui.Alpha(Ui.Bad, 0.3f) : new Color(0, 0, 0, 0));
+            Ui.TextCentered("×", del, 16, hovDel || confirm ? Ui.Bad : Ui.Text3, FontKind.Semi);
+            if (hovDel) Ui.Tip("Spielstand löschen");
+            else if (hov) Ui.Tip("Schicht fortsetzen");
+            if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed)
+            {
+                if (hovDel)
+                {
+                    Ui.ClickConsumed = true;
+                    if (confirm) { try { File.Delete(path); } catch { } _confirmDelete = null; _savesAt = -99; }
+                    else _confirmDelete = path;
+                }
+                else if (hov) { Ui.ClickConsumed = true; LoadRequested = path; _confirmDelete = null; }
+            }
+            y += 52;
+        }
+    }
 
     void DrawSearch(Rectangle r)
     {

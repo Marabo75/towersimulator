@@ -95,8 +95,32 @@ public static class SelfTest
             }
         }
         sw.Restart();
+        // --savetest MIN: save after MIN minutes, restore onto a freshly built layout, compare, and continue with the copy
+        int sti = Array.IndexOf(args, "--savetest");
+        double saveAt = sti >= 0 && sti + 1 < args.Length ? double.Parse(args[sti + 1]) * 60 : -1;
         for (double t = 0; t < minutes * 60; t += 0.5)
         {
+            if (saveAt >= 0 && t >= saveAt)
+            {
+                saveAt = -1;
+                var g1 = sim.ToSave(Density.High);
+                string path = Path.Combine(Path.GetTempPath(), $"towersim-savetest-{Environment.ProcessId}.json");
+                g1.Write(path);
+                var g2 = SaveGame.Read(path);
+                var L2 = LayoutBuilder.Build(apt, osm);
+                if (!SaveGame.LayoutMatches(g2, L2)) Console.WriteLine("SAVETEST layout mismatch");
+                var sim2 = new Simulation(L2, db, voice, g2);
+                var g3 = sim2.ToSave(Density.High);
+                g3.SavedAt = g1.SavedAt;
+                string j1 = SaveGame.ToJson(g1), j3 = SaveGame.ToJson(g3);
+                int diff = 0; while (diff < Math.Min(j1.Length, j3.Length) && j1[diff] == j3[diff]) diff++;
+                Console.WriteLine(j1 == j3 ? $"SAVETEST ok: {sim.Traffic.Count} aircraft, {j1.Length / 1024} KB, {new FileInfo(path).Length / 1024} KB on disk"
+                    : $"SAVETEST MISMATCH at {diff}: ...{j1.Substring(Math.Max(0, diff - 80), Math.Min(160, j1.Length - Math.Max(0, diff - 80)))}\n   vs ...{j3.Substring(Math.Max(0, diff - 80), Math.Min(160, j3.Length - Math.Max(0, diff - 80)))}");
+                File.Delete(path);
+                sim2.OnCollision = sim.OnCollision;
+                sim = sim2; L = L2;
+                auto.Clear(); lastWende.Clear(); wendeTries.Clear();
+            }
             TrackWaits();
             sim.Update(0.5f);
             TrackWaits();
@@ -194,6 +218,7 @@ public static class SelfTest
                     Console.WriteLine($"{sim.StartUtc.AddSeconds(m.Time):HH:mm:ss} {m.Kind,-7} {m.Text}");
             }
         }
+        if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
         Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}");
         Console.WriteLine("Departure not cleared because: " + string.Join("  ", depWhy.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value:0}s")));

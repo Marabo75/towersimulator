@@ -21,11 +21,16 @@ public sealed class TowerScreen
 
     const int TopH = 56, LeftW = 320, RightW = 344, BottomH = 196;
 
-    public TowerScreen(Simulation sim)
+    readonly Density _density;
+    string? _toast; bool _toastErr; double _toastAt;
+
+    public TowerScreen(Simulation sim, Density density = Density.Medium)
     {
-        _sim = sim; L = sim.L;
+        _sim = sim; L = sim.L; _density = density;
         ResetView();
     }
+
+    public string Title => $"{_sim.Station} ({_sim.Apt.Code})";
 
     public void DebugSpeed(float s) => _speed = s;
 
@@ -77,6 +82,7 @@ public sealed class TowerScreen
         DrawStrips(new Rectangle(0, TopH, LeftW, H - TopH));
         DrawRightPanel(new Rectangle(W - RightW, TopH, RightW, H - TopH));
         DrawRadio(new Rectangle(LeftW, H - BottomH, W - LeftW - RightW, BottomH));
+        DrawToast(W, H);
         if (_confirmExit) DrawConfirm(W, H);
         Ui.DrawTip();
     }
@@ -94,6 +100,7 @@ public sealed class TowerScreen
         if (Raylib.IsKeyPressed(KeyboardKey.Home)) ResetView();
         if (Raylib.IsKeyPressed(KeyboardKey.F) && _sel != null) _cam = _sel.Pos;
         if (Raylib.IsKeyPressed(KeyboardKey.F2)) _sim.Voice.Enabled = !_sim.Voice.Enabled;
+        if (Raylib.IsKeyPressed(KeyboardKey.F5)) SaveShift();
         if (Raylib.IsKeyPressed(KeyboardKey.Tab))
         {
             var req = _sim.Traffic.Where(a => a.Request != Req.None && !a.Standby).OrderBy(a => a.RequestTime).ToList();
@@ -692,34 +699,69 @@ public sealed class TowerScreen
 
     // ======================================================================== panels
 
+    /// <summary>METAR body without the "METAR" keyword and the "(simuliert)" marker.</summary>
+    static string MetarBody(Weather wx)
+    {
+        string s = wx.Raw.Trim();
+        if (s.StartsWith("METAR ")) s = s[6..];
+        if (s.StartsWith("SPECI ")) s = s[6..];
+        return s.Replace(" (simuliert)", "").Replace("(simuliert) ", "");
+    }
+
+    /// <summary>VMC/IMC from visibility and the lowest broken/overcast layer (or vertical visibility).</summary>
+    static (string rule, Color col) FlightRule(Weather wx)
+    {
+        // visibility: the first four-digit group of the METAR (metres); CAVOK and US statute-mile reports count as good
+        int vis = MetarBody(wx).Split(' ').Where(t => t.Length == 4 && t.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(9999).First();
+        int ceil = 99999;
+        foreach (var tok in MetarBody(wx).Split(' '))
+            if ((tok.StartsWith("BKN") || tok.StartsWith("OVC")) && tok.Length >= 6 && int.TryParse(tok[3..6], out int h)) ceil = Math.Min(ceil, h * 100);
+            else if (tok.StartsWith("VV") && tok.Length >= 5 && int.TryParse(tok[2..5], out int vv)) ceil = Math.Min(ceil, vv * 100);
+        if (vis < 1500 || ceil < 500) return ("LVP", Ui.Bad);
+        if (vis < 5000 || ceil < 1500) return ("IMC", Ui.Warn);
+        return ("VMC", Ui.Good);
+    }
+
     void DrawTopBar(int W)
     {
         var r = new Rectangle(0, 0, W, TopH);
         Ui.PanelRect(r, new Color(13, 16, 22, 255));
-        float x = 16;
-        // station
-        Ui.Text(_sim.Apt.Code, x, 10, 28, Ui.Yellow, FontKind.Display);
+        Raylib.DrawRectangleRec(new Rectangle(0, TopH - 1, W, 1), Ui.Alpha(Ui.Yellow, 0.25f));
+        float x = 14;
+        // brand badge, then the station
+        Logo.Draw(new Vector2(x + 18, TopH / 2f), 36, 1, 35);
+        x += 46;
+        Ui.Text(_sim.Apt.Code, x, 9, 28, Ui.Yellow, FontKind.Display);
         x += Ui.Measure(_sim.Apt.Code, 28, FontKind.Display).X + 12;
-        Ui.Text(Ui.Fit(_sim.Station, 200, 14, FontKind.Semi), x, 11, 14, Ui.Text1, FontKind.Semi);
-        Ui.Text(Ui.Fit(_sim.Apt.Name, 200, 12), x, 30, 12, Ui.Text2);
-        x += 212;
+        float nameW = Math.Clamp(W * 0.11f, 120, 200);
+        Ui.Text(Ui.Fit(_sim.Station, nameW, 14, FontKind.Semi), x, 10, 14, Ui.Text1, FontKind.Semi);
+        Ui.Text(Ui.Fit(_sim.Apt.Name, nameW, 12), x, 29, 12, Ui.Text2);
+        x += nameW + 14;
         void Sep() { Raylib.DrawLineEx(new Vector2(x, 12), new Vector2(x, TopH - 12), 1, Ui.Border); x += 16; }
-        void Field(string cap, string val, Color c, FontKind k = FontKind.Display, int size = 18)
+        void Field(string cap, string val, Color c, FontKind k = FontKind.Display, int size = 18, string? tip = null)
         {
+            float w = MathF.Max(Ui.Measure(val, size, k).X, Ui.Measure(cap, 11, FontKind.Semi, 1.2f).X);
             Ui.Caption(cap, x, 8);
             Ui.Text(val, x, 23, size, c, k);
-            x += MathF.Max(Ui.Measure(val, size, k).X, Ui.Measure(cap, 11, FontKind.Semi, 1.2f).X) + 22;
+            if (tip != null && Ui.MouseIn(new Rectangle(x, 4, w, TopH - 8))) Ui.Tip(tip);
+            x += w + 20;
         }
         Sep();
         Field("UTC", _sim.Utc.ToString("HH:mm:ss"), Ui.Text1, FontKind.Display, 22);
+        int mins = (int)(_sim.T / 60);
+        Field("Dienst", $"{mins / 60}:{mins % 60:00}", Ui.Text2, FontKind.Display, 18, "Dauer der Schicht (Simulationszeit)");
         Sep();
-        // ATIS letter in a box
+        // ATIS letter and flight rules
         Ui.Caption("ATIS", x, 8);
         var ab = new Rectangle(x, 23, 26, 24);
         Ui.Round(ab, 4, Ui.Alpha(Ui.Accent, 0.18f));
         Ui.RoundLines(ab, 4, 1, Ui.Alpha(Ui.Accent, 0.7f));
         Ui.TextCentered(_sim.Atis.ToString(), ab, 16, Ui.Accent, FontKind.Display);
-        x += 48;
+        var (rule, rc) = FlightRule(_sim.Wx);
+        float rw = Ui.Badge(rule, x + 32, 26, rc, null, 11, 18, FontKind.MonoBold);
+        if (Ui.MouseIn(new Rectangle(x + 32, 24, rw, 22)))
+            Ui.Tip(rule == "VMC" ? "Sichtwetterbedingungen" : rule == "IMC" ? "Instrumentenwetter (Sicht < 5 km oder Wolkenuntergrenze < 1500 ft)" : "Low Visibility Procedures (Sicht < 1500 m oder Wolken < 500 ft)");
+        x += 32 + rw + 20;
         var wx = _sim.Wx;
         Field("Wind", wx.Variable ? $"VRB/{wx.Spd}" : $"{wx.Dir:000}°/{wx.Spd}{(wx.Gust > 0 ? "G" + wx.Gust : "")}", Ui.Text1);
         Field("QNH", $"{wx.Qnh}", Ui.Text1);
@@ -728,25 +770,29 @@ public sealed class TowerScreen
         // right side: KPIs and time controls
         float bx = W - 16 - 5 * 46 + 4;
         float kx = bx - 24;
-        void Kpi(string cap, string val, Color c)
+        void Kpi(string cap, string val, Color c, string tip)
         {
             float w = MathF.Max(Ui.Measure(val, 20, FontKind.Display).X, Ui.Measure(cap, 11, FontKind.Semi, 1.2f).X);
             kx -= w;
             Ui.Caption(cap, kx, 8);
             Ui.Text(val, kx, 22, 20, c, FontKind.Display);
+            if (Ui.MouseIn(new Rectangle(kx, 4, w, TopH - 8))) Ui.Tip(tip);
             kx -= 22;
         }
-        Kpi("G/A", $"{_sim.GoArounds}", _sim.GoArounds > 0 ? Ui.Warn : Ui.Text1);
-        Kpi("Abflüge", $"{_sim.Departures}", Ui.Good);
-        Kpi("Landungen", $"{_sim.Landings}", Ui.Accent);
-        Kpi("Punkte", $"{_sim.Score}", _sim.Score >= 0 ? Ui.Text1 : Ui.Bad);
+        Kpi("G/A", $"{_sim.GoArounds}", _sim.GoArounds > 0 ? Ui.Warn : Ui.Text1, "Durchstartende Anflüge");
+        Kpi("Abflüge", $"{_sim.Departures}", Ui.Good, "Gestartete Flugzeuge");
+        Kpi("Landungen", $"{_sim.Landings}", Ui.Accent, "Gelandete Flugzeuge");
+        Kpi("Punkte", $"{_sim.Score}", _sim.Score >= 0 ? Ui.Text1 : Ui.Bad, "Punktestand der Schicht");
         Raylib.DrawLineEx(new Vector2(kx + 4, 12), new Vector2(kx + 4, TopH - 12), 1, Ui.Border);
-        // METAR fills what is left
-        float mx0 = x + 6, mx1 = kx - 8;
+        // METAR fills what is left; full text as tooltip
+        float mx0 = x + 2, mx1 = kx - 8;
         if (mx1 - mx0 > 120)
         {
-            Ui.Caption(wx.Live ? "METAR" : "METAR (simuliert)", mx0, 8);
-            Ui.Text(Ui.Fit(wx.Raw, mx1 - mx0, 12, FontKind.Mono), mx0, 26, 12, Ui.Text2, FontKind.Mono);
+            Ui.Caption(wx.Live ? "METAR" : "METAR · simuliert", mx0, 8);
+            string body = MetarBody(wx);
+            string fit = Ui.Fit(body, mx1 - mx0, 12, FontKind.Mono);
+            Ui.Text(fit, mx0, 26, 12, Ui.Text2, FontKind.Mono);
+            if (Ui.MouseIn(new Rectangle(mx0, 4, mx1 - mx0, TopH - 8))) Ui.Tip(body);
         }
         Raylib.DrawLineEx(new Vector2(bx - 12, 12), new Vector2(bx - 12, TopH - 12), 1, Ui.Border);
         // segmented time control
@@ -863,13 +909,12 @@ public sealed class TowerScreen
         // bottom-up: footer, runway table, then the selection fills the rest
         float footY = r.Y + r.Height - 46;
         Ui.HLine(r.X, r.X + r.Width, footY - 8);
-        if (_sim.Voice.Available)
-        {
-            if (Ui.Button(new Rectangle(x, footY, w / 2 - 4, 32), _sim.Voice.Enabled ? "Sprache an" : "Sprache aus", active: _sim.Voice.Enabled, size: 13, key: "F2"))
-                _sim.Voice.Enabled = !_sim.Voice.Enabled;
-        }
-        else Ui.Text("Keine TTS-Stimme", x, footY + 9, 12, Ui.Text3);
-        if (Ui.Button(new Rectangle(x + w / 2 + 4, footY, w / 2 - 4, 32), "Schicht beenden", size: 13, key: "Esc")) { _confirmExit = true; _confirmJustOpened = true; }
+        float fw = (w - 12) / 3;
+        if (Ui.Button(new Rectangle(x, footY, fw, 32), _sim.Voice.Enabled ? "Sprache" : "Stumm", active: _sim.Voice.Enabled, enabled: _sim.Voice.Available, size: 13, key: "F2",
+                tip: _sim.Voice.Available ? "Sprachausgabe an/aus" : "Keine Windows-TTS-Stimme gefunden"))
+            _sim.Voice.Enabled = !_sim.Voice.Enabled;
+        if (Ui.Button(new Rectangle(x + fw + 6, footY, fw, 32), "Sichern", size: 13, key: "F5", tip: "Schicht speichern (laden auf der Weltkarte)")) SaveShift();
+        if (Ui.Button(new Rectangle(x + 2 * fw + 12, footY, fw, 32), "Menü", size: 13, key: "Esc", tip: "Pause, Speichern, Schicht beenden")) { _confirmExit = true; _confirmJustOpened = true; }
 
         var ends = L.AllEnds.Where(e => e.Usable).OrderBy(e => e.Use == RunwayUse.Off ? 1 : 0).ThenBy(e => e.Use == RunwayUse.Off ? -_sim.Wx.Headwind(e.Heading) : 0).ThenBy(e => e.Ident).ToList();
         float rwyTop = footY - 16 - 40 - ends.Sum(e => RunwayRowH(e)) - (ends.Any(e => e.Use == RunwayUse.Off) ? 18 : 0);
@@ -1094,25 +1139,59 @@ public sealed class TowerScreen
         }
     }
 
+    void SaveShift()
+    {
+        try
+        {
+            string path = Path.Combine(SaveGame.Folder, $"{_sim.Apt.Code}_{DateTime.Now:yyyyMMdd_HHmmss}.json");
+            _sim.ToSave(_density).Write(path);
+            Toast($"Schicht gespeichert – {_sim.Apt.Code}, {_sim.Utc:HH:mm}Z, {_sim.Score} Punkte", false);
+        }
+        catch (Exception ex) { Toast("Speichern fehlgeschlagen: " + ex.Message, true); }
+    }
+
+    void Toast(string s, bool error) { _toast = s; _toastErr = error; _toastAt = Raylib.GetTime(); }
+
+    void DrawToast(int W, int H)
+    {
+        if (_toast == null) return;
+        double age = Raylib.GetTime() - _toastAt;
+        if (age > 4) { _toast = null; return; }
+        float a = (float)Math.Min(1, Math.Min(age * 6, (4 - age) * 2));
+        var m = Ui.Measure(_toast, 14, FontKind.Semi);
+        var r = new Rectangle(_map.X + (_map.Width - m.X - 44) / 2, _map.Y + _map.Height - 64, m.X + 44, 36);
+        var c = _toastErr ? Ui.Bad : Ui.Good;
+        Ui.Shadow(r, 8, 3);
+        Ui.Round(r, 8, Ui.Alpha(new Color(14, 17, 23, 255), 0.95f * a));
+        Ui.RoundLines(r, 8, 1, Ui.Alpha(c, 0.8f * a));
+        Raylib.DrawCircleV(new Vector2(r.X + 18, r.Y + 18), 4, Ui.Alpha(c, a));
+        Ui.Text(_toast, r.X + 32, r.Y + 8, 14, Ui.Alpha(Ui.Text1, a), FontKind.Semi);
+    }
+
+    /// <summary>Shift menu (Esc): continue, save, or end the shift.</summary>
     void DrawConfirm(int W, int H)
     {
         Raylib.DrawRectangle(0, 0, W, H, new Color(0, 0, 0, 160));
-        var r = new Rectangle(W / 2 - 230, H / 2 - 100, 460, 200);
+        var r = new Rectangle(W / 2 - 250, H / 2 - 120, 500, 240);
         Ui.Shadow(r, 10, 6);
         Ui.Card(r, Ui.Panel, Ui.BorderHi, 10);
-        Ui.TextCentered("Schicht beenden?", new Rectangle(r.X, r.Y + 20, r.Width, 30), 20, Ui.Text1, FontKind.Semi);
-        Ui.TextCentered("Zurück zur Weltkarte. Der Verkehr wird nicht gespeichert.", new Rectangle(r.X, r.Y + 50, r.Width, 22), 13, Ui.Text2);
+        Ui.Round(new Rectangle(r.X, r.Y, r.Width, 4), 2, Ui.Yellow);
+        Ui.TextCentered("Schicht pausiert", new Rectangle(r.X, r.Y + 20, r.Width, 30), 20, Ui.Text1, FontKind.Semi);
+        Ui.TextCentered($"{_sim.Station} · {_sim.Utc:HH:mm}Z · {(int)(_sim.T / 60)} min im Dienst", new Rectangle(r.X, r.Y + 50, r.Width, 22), 13, Ui.Text2);
         // shift summary
         (string c, string v)[] kp = { ("Punkte", $"{_sim.Score}"), ("Landungen", $"{_sim.Landings}"), ("Abflüge", $"{_sim.Departures}"), ("G/A", $"{_sim.GoArounds}") };
         float cw = (r.Width - 40) / kp.Length;
         for (int i = 0; i < kp.Length; i++)
         {
-            var cr = new Rectangle(r.X + 20 + i * cw, r.Y + 82, cw, 44);
+            var cr = new Rectangle(r.X + 20 + i * cw, r.Y + 84, cw, 44);
             Ui.TextCentered(kp[i].c.ToUpperInvariant(), cr with { Height = 14 }, 11, Ui.Text3, FontKind.Semi);
             Ui.TextCentered(kp[i].v, cr with { Y = cr.Y + 16, Height = 26 }, 22, Ui.Text1, FontKind.Display);
         }
-        if (Ui.Button(new Rectangle(r.X + 24, r.Y + 144, 198, 38), "Weiter arbeiten", primary: true, key: "Esc")) _confirmExit = false;
-        if (Ui.Button(new Rectangle(r.X + 238, r.Y + 144, 198, 38), "Schicht beenden", danger: true)) ExitRequested = true;
+        float bw = (r.Width - 48 - 16) / 3, by = r.Y + r.Height - 62;
+        if (Ui.Button(new Rectangle(r.X + 24, by, bw, 40), "Weiter", primary: true, key: "Esc")) _confirmExit = false;
+        if (Ui.Button(new Rectangle(r.X + 32 + bw, by, bw, 40), "Speichern", key: "F5")) SaveShift();
+        if (Ui.Button(new Rectangle(r.X + 40 + 2 * bw, by, bw, 40), "Beenden", danger: true, tip: "Zurück zur Weltkarte – nicht gespeicherter Verkehr geht verloren")) ExitRequested = true;
+        if (Raylib.IsKeyPressed(KeyboardKey.F5)) SaveShift();
         if (_confirmJustOpened) _confirmJustOpened = false;
         else if (Raylib.IsKeyPressed(KeyboardKey.Escape)) _confirmExit = false;
     }
