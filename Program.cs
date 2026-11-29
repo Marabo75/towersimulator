@@ -158,24 +158,46 @@ public static class Program
     {
         int W = Raylib.GetScreenWidth(), H = Raylib.GetScreenHeight();
         Raylib.ClearBackground(Ui.Bg);
-        Ui.Text("TOWERSIM", W / 2 - Ui.Measure("TOWERSIM", 40, true).X / 2, H / 2 - 140, 40, Ui.Yellow, true);
-        Ui.Text("Tower-Simulator mit echten Flughäfen", W / 2 - Ui.Measure("Tower-Simulator mit echten Flughäfen", 16).X / 2, H / 2 - 92, 16, Ui.Text2);
-        float y = H / 2 - 30;
-        foreach (var line in text.Split('\n'))
+        // faint runway-like stripes as backdrop
+        for (int i = -6; i < W / 40 + 6; i++)
         {
-            var m = Ui.Measure(line, 17);
-            Ui.Text(line, W / 2 - m.X / 2, y, 17, Ui.Text1);
+            float x = i * 80 + (float)(Raylib.GetTime() * 12 % 80);
+            Raylib.DrawLineEx(new Vector2(x, H), new Vector2(x + H * 0.6f, 0), 1, new Color(255, 255, 255, 5));
+        }
+        var lines = text.Split('\n');
+        float cardH = 150 + lines.Length * 26;
+        var card = new Rectangle(W / 2 - 300, H / 2 - cardH / 2, 600, cardH);
+        Ui.Shadow(card, 12, 6);
+        Ui.Card(card, Ui.Panel, Ui.Border, 12);
+        Ui.Round(new Rectangle(card.X, card.Y, card.Width, 4), 2, Ui.Yellow);
+        float y = card.Y + 26;
+        var tm = Ui.Measure("TOWERSIM", 34, FontKind.Display);
+        Ui.Text("TOWERSIM", W / 2 - tm.X / 2, y, 34, Ui.Yellow, FontKind.Display);
+        y += 42;
+        string sub = "Tower-Simulator mit echten Flughäfen";
+        Ui.Text(sub, W / 2 - Ui.Measure(sub, 14).X / 2, y, 14, Ui.Text2);
+        y += 34;
+        Ui.HLine(card.X + 30, card.X + card.Width - 30, y - 10);
+        foreach (var line in lines)
+        {
+            bool hint = line.StartsWith('[');
+            var k = hint ? FontKind.Sans : FontKind.Semi;
+            int size = hint ? 13 : 16;
+            var m = Ui.Measure(line, size, k);
+            Ui.Text(line, W / 2 - m.X / 2, y, size, hint ? Ui.Text3 : Ui.Text1, k);
             y += 26;
         }
         if (spinner)
         {
-            float t = (float)Raylib.GetTime();
-            var c = new Vector2(W / 2, H / 2 - 52);
-            for (int i = 0; i < 8; i++)
-            {
-                float a = t * 4 + i * MathF.PI / 4;
-                Raylib.DrawCircleV(c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * 12, 2 + i * 0.3f, Ui.Alpha(Ui.Accent, 0.2f + i * 0.1f));
-            }
+            // indeterminate progress bar
+            var bar = new Rectangle(card.X + 40, card.Y + card.Height - 28, card.Width - 80, 4);
+            Ui.Round(bar, 2, Ui.Surface);
+            float t = (float)(Raylib.GetTime() * 0.7 % 1.0);
+            float seg = bar.Width * 0.28f;
+            float x0 = bar.X + (bar.Width + seg) * t - seg;
+            float a = MathF.Max(bar.X, x0), b = MathF.Min(bar.X + bar.Width, x0 + seg);
+            if (b > a) Ui.Round(new Rectangle(a, bar.Y, b - a, bar.Height), 2, Ui.Accent);
         }
+        Ui.TextRight(Ui.Version, W - 16, H - 24, 12, Ui.Text3, FontKind.Mono);
     }
 }

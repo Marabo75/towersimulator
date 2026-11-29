@@ -61,8 +61,8 @@ public sealed class WorldMapScreen
         int W = Raylib.GetScreenWidth(), H = Raylib.GetScreenHeight();
         var mouse = Raylib.GetMousePosition();
         Ui.MouseBlocked = false; Ui.ClickConsumed = false;
-        var searchRect = new Rectangle(16, 16, 380, 40 + (_results.Count > 0 ? _results.Count * 30 + 6 : 0));
-        var infoRect = new Rectangle(W - 420, 16, 404, 470);
+        var searchRect = new Rectangle(20, 20, 420, 44 + (_results.Count > 0 ? _results.Count * 34 + 10 : 0));
+        var infoRect = new Rectangle(W - 444, 20, 424, 540);
         bool overUi = Raylib.CheckCollisionPointRec(mouse, searchRect) || (_selected != null && Raylib.CheckCollisionPointRec(mouse, infoRect));
 
         // ---- input
@@ -118,10 +118,10 @@ public sealed class WorldMapScreen
         }
 
         // ---- draw
-        Raylib.ClearBackground(new Color(9, 18, 30, 255));
+        Raylib.ClearBackground(new Color(7, 14, 24, 255));
         DrawGraticule(W, H);
-        DrawLines(_map.Borders, new Color(48, 66, 84, 255), W, H);
-        DrawLines(_map.Coast, new Color(72, 130, 160, 255), W, H);
+        DrawLines(_map.Borders, new Color(42, 60, 80, 255), W, H);
+        DrawLines(_map.Coast, new Color(64, 128, 164, 255), W, H);
 
         _hover = null;
         float bestD = 12;
@@ -131,45 +131,64 @@ public sealed class WorldMapScreen
             if (!large && !(medium && _zoom > 9) && !(_zoom > 40)) continue;
             var p = ToScreen((float)a.Lon, (float)a.Lat);
             if (p.X < -10 || p.Y < -10 || p.X > W + 10 || p.Y > H + 10) continue;
-            float r = large ? 3.6f : medium ? 2.4f : 1.8f;
-            Color c = large ? new Color(255, 170, 60, 255) : medium ? new Color(220, 210, 120, 220) : new Color(160, 170, 180, 200);
+            float r = large ? 3.4f : medium ? 2.3f : 1.7f;
+            Color c = large ? new Color(255, 176, 64, 255) : medium ? new Color(222, 212, 128, 220) : new Color(160, 170, 182, 200);
+            if (large) Raylib.DrawCircleV(p, r + 3, Ui.Alpha(c, 0.18f));
             Raylib.DrawCircleV(p, r, c);
             if ((large && _zoom > 35) || (medium && _zoom > 120) || _zoom > 400)
-                Ui.Text(a.Code, p.X + 6, p.Y - 7, 13, Ui.Alpha(Ui.Text1, 0.85f));
+                Ui.Text(a.Code, p.X + 7, p.Y - 7, 12, Ui.Alpha(Ui.Text1, 0.85f), FontKind.Semi);
             float d = Vector2.Distance(p, mouse);
             if (!overUi && d < bestD) { bestD = d; _hover = a; }
         }
         if (_selected != null)
         {
             var p = ToScreen((float)_selected.Lon, (float)_selected.Lat);
-            float pulse = 9 + MathF.Sin((float)Raylib.GetTime() * 5) * 2;
-            Raylib.DrawCircleLinesV(p, pulse, Ui.Accent);
-            Raylib.DrawCircleLinesV(p, pulse + 1, Ui.Accent);
+            float pulse = Ui.Pulse(0.8f);
+            Raylib.DrawCircleLinesV(p, 8 + pulse * 10, Ui.Alpha(Ui.Accent, 1 - pulse));
+            Raylib.DrawRing(p, 7, 9, 0, 360, 32, Ui.Accent);
         }
         if (_hover != null)
         {
             var p = ToScreen((float)_hover.Lon, (float)_hover.Lat);
             Raylib.DrawCircleLinesV(p, 7, Color.White);
-            string t = $"{_hover.Code}{(_hover.Iata.Length > 0 ? " / " + _hover.Iata : "")}  {_hover.Name}";
+            string t = $"{_hover.Code}{(_hover.Iata.Length > 0 ? " · " + _hover.Iata : "")}";
+            string t1 = _hover.Name;
             string t2 = $"{_hover.City}, {_hover.CountryName}";
-            var m = Ui.Measure(t, 15);
-            var box = new Rectangle(p.X + 12, p.Y + 10, MathF.Max(m.X, Ui.Measure(t2, 13).X) + 16, 44);
-            Raylib.DrawRectangleRec(box, new Color(10, 14, 20, 230));
-            Raylib.DrawRectangleLinesEx(box, 1, Ui.Border);
-            Ui.Text(t, box.X + 8, box.Y + 5, 15, Ui.Text1);
-            Ui.Text(t2, box.X + 8, box.Y + 24, 13, Ui.Text2);
+            float bw = MathF.Max(Ui.Measure(t, 15, FontKind.Display).X, MathF.Max(Ui.Measure(t1, 13, FontKind.Semi).X, Ui.Measure(t2, 12).X)) + 20;
+            var box = new Rectangle(p.X + 14, p.Y + 12, bw, 62);
+            if (box.X + box.Width > W - 8) box.X = p.X - 14 - bw;
+            Ui.Shadow(box, 6, 3);
+            Ui.Round(box, 6, new Color(10, 14, 20, 240));
+            Ui.RoundLines(box, 6, 1, Ui.BorderHi);
+            Ui.Text(t, box.X + 10, box.Y + 6, 15, Ui.Yellow, FontKind.Display);
+            Ui.Text(t1, box.X + 10, box.Y + 25, 13, Ui.Text1, FontKind.Semi);
+            Ui.Text(t2, box.X + 10, box.Y + 42, 12, Ui.Text2);
         }
 
         DrawSearch(searchRect);
         if (_selected != null) DrawInfo(infoRect);
 
-        Ui.Text("Mausrad: Zoom  ·  Ziehen: Verschieben  ·  Klick: Flughafen wählen  ·  Tippen: Suche (ICAO/IATA/Stadt)", 16, H - 26, 14, Ui.Text2);
-        string credits = "Daten: OurAirports · OpenStreetMap-Mitwirkende (ODbL) · Natural Earth · NOAA AWC";
-        string ver = "TowerSim " + Ui.Version;
-        float cw = Ui.Measure(credits, 13).X, vw = Ui.Measure(ver, 13).X;
-        Raylib.DrawRectangleRec(new Rectangle(W - 24 - MathF.Max(cw, vw), H - 50, MathF.Max(cw, vw) + 24, 50), new Color(10, 14, 20, 200));
-        Ui.Text(credits, W - 16 - cw, H - 26, 13, Ui.Alpha(Ui.Text2, 0.7f));
-        Ui.Text(ver, W - 16 - vw, H - 46, 13, Ui.Alpha(Ui.Text2, 0.7f));
+        // bottom bar: hints left, credits right
+        var bar = new Rectangle(0, H - 34, W, 34);
+        Raylib.DrawRectangleRec(bar, new Color(8, 11, 16, 225));
+        Ui.HLine(0, W, H - 34);
+        float hx = 16;
+        foreach (var (k, t) in new[] { ("Rad", "Zoom"), ("Ziehen", "Verschieben"), ("Klick", "Flughafen wählen"), ("Tippen", "Suche ICAO / IATA / Stadt"), ("Enter", "Tower übernehmen") })
+        {
+            float kw = Ui.Measure(k, 11, FontKind.MonoBold).X + 12;
+            Ui.KeyCap(k, new Rectangle(hx, H - 26, kw, 18));
+            hx += kw + 6;
+            Ui.Text(t, hx, H - 26, 13, Ui.Text2);
+            hx += Ui.Measure(t, 13).X + 18;
+        }
+        string credits = "OurAirports · © OpenStreetMap-Mitwirkende (ODbL) · Natural Earth · NOAA AWC";
+        float cw = Ui.Measure(credits, 12).X;
+        if (hx + cw + 40 < W) Ui.Text(credits, W - 16 - cw, H - 25, 12, Ui.Alpha(Ui.Text2, 0.7f));
+        if (_selected == null)
+        {
+            Ui.TextRight("TOWERSIM", W - 20, 18, 22, Ui.Yellow, FontKind.Display);
+            Ui.TextRight(Ui.Version, W - 20, 44, 12, Ui.Text3, FontKind.Mono);
+        }
     }
 
     void DrawGraticule(int W, int H)
@@ -214,19 +233,29 @@ public sealed class WorldMapScreen
         }
     }
 
+
     void DrawSearch(Rectangle r)
     {
-        Ui.PanelRect(r, new Color(16, 22, 30, 235));
-        string shown = _search.Length == 0 ? "Flughafen suchen (z. B. EDDF, LHR, Zürich) …" : _search + ((int)(Raylib.GetTime() * 2) % 2 == 0 ? "|" : "");
-        Ui.Text(shown, r.X + 12, r.Y + 10, 17, _search.Length == 0 ? Ui.Text2 : Ui.Text1);
+        Ui.Shadow(r, 10, 4);
+        Ui.Card(r, new Color(14, 19, 27, 242), _search.Length > 0 ? Ui.Alpha(Ui.Accent, 0.7f) : Ui.Border, 10);
+        // magnifier glyph
+        var c = new Vector2(r.X + 24, r.Y + 22);
+        Raylib.DrawRing(c, 6, 8, 0, 360, 24, Ui.Text2);
+        Raylib.DrawLineEx(c + new Vector2(5.5f, 5.5f), c + new Vector2(11, 11), 2.5f, Ui.Text2);
+        string shown = _search.Length == 0 ? "Flughafen suchen – z. B. EDDF, LHR, Zürich" : _search + (Ui.Pulse(1) > 0.5f ? "|" : "");
+        Ui.Text(shown, r.X + 44, r.Y + 12, 17, _search.Length == 0 ? Ui.Text3 : Ui.Text1);
+        if (_results.Count > 0) Ui.HLine(r.X + 8, r.X + r.Width - 8, r.Y + 45);
         for (int i = 0; i < _results.Count; i++)
         {
             var a = _results[i];
-            var rr = new Rectangle(r.X + 6, r.Y + 42 + i * 30, r.Width - 12, 28);
+            var rr = new Rectangle(r.X + 6, r.Y + 50 + i * 34, r.Width - 12, 32);
             bool hov = Ui.MouseIn(rr);
-            if (hov) Raylib.DrawRectangleRec(rr, Ui.PanelHi);
-            Ui.Text(a.Code, rr.X + 6, rr.Y + 5, 15, Ui.Yellow, true);
-            Ui.Text(Ui.Fit($"{a.Name} – {a.City}", rr.Width - 70, 14), rr.X + 60, rr.Y + 6, 14, Ui.Text1);
+            if (hov) Ui.Round(rr, 6, Ui.Surface);
+            else if (i == 0) Ui.Round(rr, 6, Ui.Alpha(Ui.Surface, 0.45f));
+            Ui.Text(a.Code, rr.X + 8, rr.Y + 7, 15, Ui.Yellow, FontKind.Display);
+            Ui.Text(Ui.Fit(a.Name, rr.Width - 130, 13, FontKind.Semi), rr.X + 62, rr.Y + 2, 13, Ui.Text1, FontKind.Semi);
+            Ui.Text(Ui.Fit($"{a.City}, {a.CountryName}", rr.Width - 130, 11), rr.X + 62, rr.Y + 17, 11, Ui.Text2);
+            if (i == 0) Ui.KeyCap("Enter", new Rectangle(rr.X + rr.Width - 52, rr.Y + 7, 46, 18));
             if (hov && Raylib.IsMouseButtonPressed(MouseButton.Left))
             {
                 Focus(a); _search = ""; _results.Clear(); Ui.ClickConsumed = true; break;
@@ -237,35 +266,51 @@ public sealed class WorldMapScreen
     void DrawInfo(Rectangle r)
     {
         var a = _selected!;
-        Ui.PanelRect(r, new Color(16, 22, 30, 240));
-        float x = r.X + 16, y = r.Y + 14;
-        Ui.Text(a.Code + (a.Iata.Length > 0 ? "  ·  " + a.Iata : ""), x, y, 26, Ui.Yellow, true); y += 34;
-        Ui.Text(Ui.Fit(a.Name, r.Width - 32, 17), x, y, 17, Ui.Text1); y += 24;
-        Ui.Text($"{a.City}, {a.CountryName}", x, y, 14, Ui.Text2); y += 20;
-        Ui.Text($"Elevation {a.ElevFt:0} ft  ·  {(a.Large ? "Großflughafen" : a.Type == "medium_airport" ? "Regionalflughafen" : "Kleiner Flughafen")}", x, y, 14, Ui.Text2); y += 28;
-        Ui.Text("Pisten", x, y, 14, Ui.Text2); y += 20;
+        Ui.Shadow(r, 10, 5);
+        Ui.Card(r, new Color(14, 19, 27, 245), Ui.Border, 10);
+        float x = r.X + 20, w = r.Width - 40, y = r.Y + 18;
+        Ui.Text(a.Code, x, y, 32, Ui.Yellow, FontKind.Display);
+        float cx = x + Ui.Measure(a.Code, 32, FontKind.Display).X + 12;
+        if (a.Iata.Length > 0) Ui.Badge(a.Iata, cx, y + 10, Ui.Text2, Ui.Surface, 12, 20, FontKind.MonoBold);
+        string kind = a.Large ? "Großflughafen" : a.Type == "medium_airport" ? "Regionalflughafen" : "Kleiner Flughafen";
+        float kw = Ui.Measure(kind, 11, FontKind.Semi).X + 12;
+        Ui.Badge(kind, x + w - kw, y + 11, a.Large ? Ui.Warn : Ui.Text2);
+        y += 42;
+        Ui.Text(Ui.Fit(a.Name, w, 17, FontKind.Semi), x, y, 17, Ui.Text1, FontKind.Semi); y += 24;
+        Ui.Text(Ui.Fit($"{a.City}, {a.CountryName}  ·  Elevation {a.ElevFt:0} ft", w, 13), x, y, 13, Ui.Text2); y += 28;
+
+        Ui.Caption("Pisten", x, y); y += 18;
         foreach (var rw in a.Runways.Take(6))
         {
-            Ui.Text($"{rw.LeIdent}/{rw.HeIdent}", x, y, 15, Ui.Text1, true);
-            Ui.Text($"{rw.LengthFt * Geo.Ft:0} × {rw.WidthFt * Geo.Ft:0} m  {rw.Surface}", x + 100, y, 14, Ui.Text2);
-            y += 20;
+            var rr = new Rectangle(x - 6, y, w + 12, 24);
+            Ui.Round(rr, 5, Ui.Alpha(Ui.Surface, 0.5f));
+            Ui.Text($"{rw.LeIdent}/{rw.HeIdent}", x + 2, y + 4, 15, Ui.Text1, FontKind.Display);
+            Ui.Text($"{rw.LengthFt * Geo.Ft:0} × {rw.WidthFt * Geo.Ft:0} m", x + 96, y + 5, 13, Ui.Text2, FontKind.Mono);
+            Ui.TextRight(Ui.Fit(rw.Surface, 90, 12), x + w - 2, y + 5, 12, Ui.Text3);
+            y += 28;
         }
-        y = MathF.Max(y + 8, r.Y + 250);
-        bool cached = File.Exists(OsmLoader.CachePath(a.Code));
-        Ui.Text(cached ? "Layout (OSM) bereits heruntergeladen" : "Layout wird aus OpenStreetMap geladen", x, y, 13, cached ? Ui.Good : Ui.Text2); y += 24;
+        if (a.Runways.Count > 6) { Ui.Text($"+ {a.Runways.Count - 6} weitere", x, y, 12, Ui.Text3); y += 18; }
+        y = MathF.Max(y + 10, r.Y + 270);
 
-        Ui.Text("Verkehrsaufkommen", x, y, 14, Ui.Text2); y += 22;
+        Ui.HLine(r.X + 1, r.X + r.Width - 1, y - 4);
+        y += 8;
+        bool cached = File.Exists(OsmLoader.CachePath(a.Code));
+        Raylib.DrawCircleV(new Vector2(x + 4, y + 8), 4, cached ? Ui.Good : Ui.Text3);
+        Ui.Text(cached ? "Layout (OSM) liegt lokal vor" : "Layout wird aus OpenStreetMap geladen", x + 14, y, 13, cached ? Ui.Good : Ui.Text2);
+        y += 26;
+
+        Ui.Caption("Verkehrsaufkommen", x, y); y += 18;
         string[] names = { "Gering", "Mittel", "Hoch" };
+        var seg = new Rectangle(x, y, w, 34);
+        Ui.Round(seg, 7, new Color(0, 0, 0, 90));
+        float sw = (w - 8) / 3;
         for (int i = 0; i < 3; i++)
-        {
-            var br = new Rectangle(x + i * 124, y, 118, 30);
-            if (Ui.Button(br, names[i], active: (int)Density == i)) Density = (Density)i;
-        }
-        y += 40;
-        if (Ui.Button(new Rectangle(x, y, 182, 28), LiveWeather ? "Echtwetter (METAR): an" : "Echtwetter: aus", active: LiveWeather, size: 13)) LiveWeather = !LiveWeather;
-        if (cached && Ui.Button(new Rectangle(x + 190, y, 182, 28), ForceReload ? "Layout neu laden: ja" : "Layout neu laden: nein", active: ForceReload, size: 13)) ForceReload = !ForceReload;
-        y += 40;
-        if (Ui.Button(new Rectangle(x, r.Y + r.Height - 56, r.Width - 32, 42), "Tower übernehmen  (Enter)", primary: true, size: 18))
+            if (Ui.Segment(new Rectangle(x + 3 + i * (sw + 1), y + 3, sw, 28), names[i], (int)Density == i, Ui.Accent, 13)) Density = (Density)i;
+        y += 46;
+        Ui.Caption("Optionen", x, y); y += 18;
+        if (Ui.Segment(new Rectangle(x, y, w / 2 - 4, 28), LiveWeather ? "Echtwetter (METAR)" : "Simuliertes Wetter", LiveWeather, Ui.Good, 12, "Aktuelles METAR von NOAA AWC laden")) LiveWeather = !LiveWeather;
+        if (cached && Ui.Segment(new Rectangle(x + w / 2 + 4, y, w / 2 - 4, 28), "Layout neu laden", ForceReload, Ui.Warn, 12, "OSM-Daten erneut herunterladen")) ForceReload = !ForceReload;
+        if (Ui.Button(new Rectangle(x, r.Y + r.Height - 62, w, 44), "Tower übernehmen", primary: true, size: 17, key: "Enter"))
             StartRequested = a;
     }
 }
