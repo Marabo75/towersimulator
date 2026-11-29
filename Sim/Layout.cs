@@ -91,6 +91,11 @@ public sealed class Stand
     /// </summary>
     public bool LeavesLaneFree(AircraftType t) => (t.Radius * 0.7f + 11) * 0.85f + 2 + 6 <= LaneDist;
     public bool Fits(AircraftType t) => MaxSpan >= t.SpanM * 0.95f && LeavesLaneFree(t);
+    /// <summary>
+    /// The same stand, or an alternative position on the same spot (same OSM ref, MARS: LOWW C37 has a large and a small
+    /// position, and the small one is reached only over the large one's lead-in). Unnamed stands get their ref later.
+    /// </summary>
+    public bool SameSpot(Stand? o) => o == this || (o != null && Ref.Length > 0 && o.Ref == Ref);
     public override string ToString() => Ref;
 }
 

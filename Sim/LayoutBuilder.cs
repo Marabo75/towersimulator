@@ -512,6 +512,7 @@ public static class LayoutBuilder
         }
     }
 
+
     static void Finish(AirportLayout L)
     {
         foreach (var s in L.Stands) L.Nodes[s.Node].StandOf = s;
@@ -540,6 +541,8 @@ public static class LayoutBuilder
                 if (n != s.Node && (L.Nodes[n].Edges.Count >= 3 || L.Nodes[n].OnRunway != null)) continue;
                 foreach (int ei in L.Nodes[n].Edges)
                 {
+                    // another stand's lead-in is never ours, even where it runs through our parking point (EDDF P170 through P168)
+                    if (L.Edges[ei].Stand is { } es && !es.SameSpot(s)) continue;
                     own.Add(ei);
                     int m = L.Edges[ei].Other(n);
                     if (seen.Add(m)) stack.Push(m);
@@ -548,7 +551,7 @@ public static class LayoutBuilder
             // the lead-in lines of other stands count as well (LOWW: F51's lead-in passes 14 m from F53's parking point);
             // stands with the same ref are alternative positions on the same spot (MARS) and never used together
             foreach (var e in L.Edges)
-                if ((e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane || (e.Kind == EdgeKind.Stand && e.Stand != null && e.Stand.Ref != s.Ref)) && !own.Contains(e.Id))
+                if ((e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane || (e.Kind == EdgeKind.Stand && e.Stand != null && !e.Stand.SameSpot(s))) && !own.Contains(e.Id))
                     s.LaneDist = MathF.Min(s.LaneDist, Geo.DistPointSeg(s.P, L.Nodes[e.A].P, L.Nodes[e.B].P, out _));
         }
         // runway exits

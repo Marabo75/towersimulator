@@ -106,6 +106,10 @@ public sealed partial class Simulation
                 var d = active.Where(e => e.Use == RunwayUse.Dep && LandingExits(e) > 0).OrderByDescending(LandingExits).FirstOrDefault();
                 if (d != null) (a.Use, d.Use) = (d.Use, a.Use);
             }
+            // departure runways but no landing-only one left (EHAM 36L lost its arrivals for lack of exits): the mixed
+            // runway takes the arrivals alone instead of queueing departures behind them
+            if (active.Any(e => e.Use == RunwayUse.Dep) && !active.Any(e => e.Use == RunwayUse.Arr))
+                foreach (var e in active.Where(e => e.Use == RunwayUse.Both && LandingExits(e) > 0)) e.Use = RunwayUse.Arr;
         }
     }
 
@@ -147,6 +151,10 @@ public sealed partial class Simulation
 
     /// <summary>Metres of extra taxi a crew accepts to avoid a mixed-mode runway when a departure-only runway is open.</summary>
     public float MixedPenalty(RunwayEnd e) => e.Use == RunwayUse.Both && L.AllEnds.Any(o => o.Use == RunwayUse.Dep) ? 3000 : 0;
+
+    /// <summary>Metres of extra taxi a crew accepts per departure already heading for that runway.</summary>
+    float QueuePenalty(RunwayEnd e, Aircraft me) =>
+        1000 * Traffic.Count(o => o != me && o.Rwy == e && !o.IsArrival && o.Phase is Phase.TaxiOut or Phase.LinedUp);
 
     // ------------------------------------------------------------------ radio
 
@@ -245,15 +253,29 @@ public sealed partial class Simulation
 
     static float FinalAlt(float dist, float td) => dist > 0 ? 50 + dist / Geo.Nm * 318f : MathF.Max(0, 50 - (-dist) / MathF.Max(td, 1) * 50);
 
+    /// <summary>Ground speed (m/s) on final at <paramref name="dist"/> metres before the threshold: 180 kt at most beyond 5 NM, then down to Vapp.</summary>
+    float FinalGs(AircraftType t, float dist, RunwayEnd end)
+    {
+        float nm = dist / Geo.Nm;
+        float vapp = t.VappKt;
+        float ias = nm > 5 ? MathF.Min(180, vapp + 45) : nm > 3.5f ? vapp + (nm - 3.5f) / 1.5f * 45 * 0.8f : vapp;
+        if (nm <= 3.5f && nm > 0) ias = vapp + 5 * nm / 3.5f;
+        if (dist < 0) ias = vapp - 5;
+        return MathF.Max(40, ias - Wx.Headwind(end.Heading)) * Geo.Kt;
+    }
+
+    /// <summary>Seconds until an aircraft of type <paramref name="t"/> at <paramref name="dist"/> metres reaches the threshold.</summary>
+    float TimeToThreshold(AircraftType t, float dist, RunwayEnd end)
+    {
+        float time = 0;
+        for (float d = dist; d > 0; d -= 200) time += MathF.Min(200, d) / FinalGs(t, d, end);
+        return time;
+    }
+
     void UpdateFinal(Aircraft ac, float dt)
     {
         var end = ac.Rwy!;
-        float nm = ac.Dist / Geo.Nm;
-        float vapp = ac.Type.VappKt;
-        float ias = nm > 5 ? MathF.Min(180, vapp + 45) : nm > 3.5f ? vapp + (nm - 3.5f) / 1.5f * 45 * 0.8f : vapp;
-        if (nm <= 3.5f && nm > 0) ias = vapp + 5 * nm / 3.5f;
-        if (ac.Dist < 0) ias = vapp - 5;
-        float gs = MathF.Max(40, ias - Wx.Headwind(end.Heading)) * Geo.Kt;
+        float gs = FinalGs(ac.Type, ac.Dist, end);
         ac.Speed = gs;
         ac.Dist -= gs * dt;
         ac.Pos = end.Threshold - end.Dir * ac.Dist;
@@ -762,7 +784,7 @@ public sealed partial class Simulation
         {
             ac.Timer = 0;
             // the crew expects the departure runway with the shortest taxi
-            var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e)).FirstOrDefault();
+            var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e) + QueuePenalty(x.e, ac)).FirstOrDefault();
             if (best.e != null) ac.Rwy = best.e;
             Pilot(ac, $"{ac.Callsign}, ready for taxi", $"{ac.Spoken}, ready for taxi", 0);
             ac.Ask(Req.Taxi, T);
@@ -784,7 +806,7 @@ public sealed partial class Simulation
             {
                 var e = L.Edges[ei];
                 if (ei == prevE || e.Kind != EdgeKind.Stand) continue;
-                if (e.Stand != null && e.Stand != st) continue;
+                if (e.Stand != null && !e.Stand.SameSpot(st)) continue;   // MARS: the small LOWW C37 is pushed over the large one's lead-in
                 nextE = ei; break;
             }
             if (nextE < 0) break;

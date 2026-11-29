@@ -103,7 +103,7 @@ public static class SelfTest
             // TS_TRACE=CALLSIGN,CALLSIGN prints those aircraft every 5 s
             if (trace.Length > 0 && (int)(sim.T * 2) % 10 == 0)
                 foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign)))
-                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
+                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} rwy={x.Rwy?.Ident}{(x.Phase == Phase.ReadyTaxi && x.Rwy != null && sim.PlanToRunway(x, x.Rwy) == null ? "(no route)" : "")} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
@@ -159,7 +159,11 @@ public static class SelfTest
                         {
                             var rb = r == null ? null : sim.RunwayBlocker(r, ac);
                             var ra = r == null ? null : sim.RunwayAssigned(r, ac);
-                            bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm);   // line-up + roll take ~90 s
+                            // line-up + roll take ~90 s, plus the taxi still ahead (the call comes up to 150 m before the runway;
+                            // EDDF 07L: IBE4762 needed 80 s more and ANA6539 had to go around)
+                            double toGo = ac.Route != null ? Math.Max(0, ac.Route.Length - ac.S) / 8.0 : 0;
+                            bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm) ||
+                                       (r != null && ArrivalEta(sim, r) < 90 + toGo);
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
                                 rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : "";
                             if (why == "") Do(sim, ac, "Startfreigabe");

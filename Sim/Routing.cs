@@ -214,7 +214,7 @@ public static class Router
                 if (nx == pn) continue;
                 // never taxi into somebody else's parking position; lead-in lines may be shared
                 var so = L.Nodes[nx].StandOf;
-                bool foreignStand = so != null && so != opt.AllowStand1 && so != opt.AllowStand2;
+                bool foreignStand = so != null && !so.SameSpot(opt.AllowStand1) && !so.SameSpot(opt.AllowStand2);
                 if (foreignStand && (L.Nodes[nx].Edges.Count == 1 || so!.Occupant != null)) continue;   // occupied stands are never taxied through
                 if (e.Kind == EdgeKind.Stand && L.Nodes[nx].Edges.Count == 1 && so == null) continue;
                 var dout = L.Nodes[nx].P - L.Nodes[node].P;
@@ -230,7 +230,7 @@ public static class Router
                 float factor = 1;
                 if (e.Kind == EdgeKind.Runway) factor = e.Rwy == opt.AvoidRunway ? 40 : opt.RunwayFactor;
                 else if (e.Kind == EdgeKind.Taxilane) factor = 1.25f;
-                else if (e.Kind == EdgeKind.Stand) factor = e.Stand != null && (e.Stand == opt.AllowStand1 || e.Stand == opt.AllowStand2) ? 1 : 4;
+                else if (e.Kind == EdgeKind.Stand) factor = e.Stand != null && (e.Stand.SameSpot(opt.AllowStand1) || e.Stand.SameSpot(opt.AllowStand2)) ? 1 : 4;
                 if (opt.AvoidCrossing != null && L.Nodes[nx].OnRunway is { } cr && L.Nodes[node].OnRunway != cr && cr != opt.AvoidRunway && opt.AvoidCrossing.Contains(cr)) turnPen += 600;
                 float nd = d + e.Len * factor + turnPen + (foreignStand ? 400 : 0) + (opt.Extra?.Invoke(ei, node) ?? 0);
                 int ns = ei * 2 + (nx == e.B ? 0 : 1);

@@ -156,8 +156,20 @@ public sealed partial class Simulation
         if (ends.Count == 0) return false;
         var ac = reuse ?? CreateFlight(true);
         float dist = (distNm ?? SpawnDistNm + (float)Rng.NextDouble() * 0.6f) * Geo.Nm;
+        // distance now, and time over the threshold: a jet behind a slow light aircraft closes in on final (LOWW: OEMZT,
+        // a P28A, went around three times because the jets spawned behind it were still on the runway or overtook it)
         bool Gap(RunwayEnd e) => Traffic.Where(o => o.Phase == Phase.Final && o.Rwy == e).All(o =>
-            MathF.Abs(o.Dist - dist) >= (SeparationNm(o.Dist < dist ? o.Type.Wake : ac.Type.Wake, o.Dist < dist ? ac.Type.Wake : o.Type.Wake) + 0.8f) * Geo.Nm);
+        {
+            bool behind = o.Dist < dist;
+            var (lead, follow) = behind ? (o.Type, ac.Type) : (ac.Type, o.Type);
+            float sep = (SeparationNm(lead.Wake, follow.Wake) + 0.8f) * Geo.Nm;
+            if (MathF.Abs(o.Dist - dist) < sep) return false;
+            float dt = TimeToThreshold(ac.Type, dist, e) - TimeToThreshold(o.Type, o.Dist, e);
+            // over the threshold the follower must still be (separation - 0.5 NM) behind at its approach speed – reduced
+            // separation on final is 2.5 NM; pairs of equal types compress from 3.8 to about 2.9 NM and stay allowed
+            float needT = (SeparationNm(lead.Wake, follow.Wake) - 0.5f) * Geo.Nm / FinalGs(follow, 0, e);
+            return behind ? dt >= needT : -dt >= needT;
+        });
         var end = ends.FirstOrDefault(Gap);
         if (end == null)
         {
@@ -186,11 +198,11 @@ public sealed partial class Simulation
 
     public void AssignArrivalStand(Aircraft ac)
     {
-        var free = L.Stands.Where(s => s.Occupant == null && !s.Bad).ToList();
+        var free = L.Stands.Where(s => StandFree(s)).ToList();
         if (free.Count == 0)
         {
             var old = Traffic.Where(a => a.Phase == Phase.Parked).OrderBy(a => a.TurnaroundAt).FirstOrDefault();
-            if (old != null) { Remove(old); free = L.Stands.Where(s => s.Occupant == null && !s.Bad).ToList(); }
+            if (old != null) { Remove(old); free = L.Stands.Where(s => StandFree(s)).ToList(); }
         }
         if (free.Count == 0) return;
         var fit = free.Where(s => s.Fits(ac.Type)).ToList();
@@ -202,9 +214,12 @@ public sealed partial class Simulation
         ac.Stand = st;
     }
 
+    /// <summary>Usable and free, and no alternative position on the same spot (MARS) is taken.</summary>
+    bool StandFree(Stand s) => s.Occupant == null && !s.Bad && !L.Stands.Any(o => o != s && o.Occupant != null && o.SameSpot(s));
+
     Stand? FreeStandFor(AircraftType t)
     {
-        var fit = L.Stands.Where(s => s.Occupant == null && !s.Bad && s.Fits(t)).ToList();
+        var fit = L.Stands.Where(s => StandFree(s) && s.Fits(t)).ToList();
         var snug = fit.Where(s => s.MaxSpan < t.SpanM * 1.9f + 10).ToList();
         var pool = snug.Count > 0 ? snug : fit;
         return pool.Count == 0 ? null : pool[Rng.Next(pool.Count)];
