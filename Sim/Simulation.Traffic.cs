@@ -150,19 +150,19 @@ public sealed partial class Simulation
 
     bool TrySpawnArrival(Aircraft? reuse, float? distNm = null)
     {
-        var ends = ArrEnds.ToList();
+        // landing-only runways first; a mixed runway takes arrivals only when they have no gap
+        // (EHAM 18L got more landings than 18R, and its departures queued behind them)
+        var ends = ArrEnds.OrderBy(e => e.Use == RunwayUse.Both ? 1 : 0).ThenBy(_ => Rng.Next()).ToList();
         if (ends.Count == 0) return false;
-        var end = ends[Rng.Next(ends.Count)];
         var ac = reuse ?? CreateFlight(true);
         float dist = (distNm ?? SpawnDistNm + (float)Rng.NextDouble() * 0.6f) * Geo.Nm;
-        foreach (var o in Traffic.Where(o => o.Phase == Phase.Final && o.Rwy == end))
+        bool Gap(RunwayEnd e) => Traffic.Where(o => o.Phase == Phase.Final && o.Rwy == e).All(o =>
+            MathF.Abs(o.Dist - dist) >= (SeparationNm(o.Dist < dist ? o.Type.Wake : ac.Type.Wake, o.Dist < dist ? ac.Type.Wake : o.Type.Wake) + 0.8f) * Geo.Nm);
+        var end = ends.FirstOrDefault(Gap);
+        if (end == null)
         {
-            float need = SeparationNm(o.Dist < dist ? o.Type.Wake : ac.Type.Wake, o.Dist < dist ? ac.Type.Wake : o.Type.Wake) + 0.8f;
-            if (MathF.Abs(o.Dist - dist) < need * Geo.Nm)
-            {
-                if (reuse == null) _usedCallsigns.Remove(ac.Callsign);
-                return false;
-            }
+            if (reuse == null) _usedCallsigns.Remove(ac.Callsign);
+            return false;
         }
         ac.IsArrival = true;
         ac.Phase = Phase.Final;
