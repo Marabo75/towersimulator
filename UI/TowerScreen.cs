@@ -71,6 +71,7 @@ public sealed class TowerScreen
         DrawTraffic();
         DrawMapOverlay();
         Raylib.EndScissorMode();
+        DrawAlerts();
 
         DrawTopBar(W);
         DrawStrips(new Rectangle(0, TopH, LeftW, H - TopH));
@@ -131,7 +132,7 @@ public sealed class TowerScreen
     void HandleMap()
     {
         var m = Raylib.GetMousePosition();
-        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit;
+        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn);
         _hover = inMap && !_dragging ? Pick(m) : null;
         if (inMap)
         {
@@ -617,6 +618,75 @@ public sealed class TowerScreen
             Ui.Round(pr, 8, Ui.Alpha(new Color(60, 40, 8, 255), 0.92f));
             Ui.RoundLines(pr, 8, 1, Ui.Warn);
             Ui.TextCentered("PAUSIERT  ·  Leertaste", pr, 15, Ui.Warn, FontKind.Semi);
+        }
+    }
+
+    // ======================================================================== alerts
+
+    sealed record Alert(Aircraft Ac, string Title, string Detail, bool Severe, double Order);
+    readonly List<Rectangle> _alertRects = new();
+
+    /// <summary>
+    /// What is about to cost points or block traffic: missing landing clearance short of the threshold, a cleared landing
+    /// onto an occupied runway, mutual blocks on the ground and aircraft stuck for a long time.
+    /// </summary>
+    List<Alert> CollectAlerts()
+    {
+        var list = new List<Alert>();
+        foreach (var a in _sim.Traffic)
+        {
+            if (a.Phase == Phase.Final && a.Rwy != null)
+            {
+                float nm = a.Dist / Geo.Nm;
+                if (!a.LandClr && nm < 2.5f && nm > 0)
+                    list.Add(new Alert(a, $"{a.Callsign}: Landefreigabe fehlt", $"{nm:0.0} NM vor {a.Rwy.Ident} – sonst Durchstarten", nm < 1.2f, nm));
+                else if (a.LandClr && nm < 3f && nm > 0)
+                {
+                    var occ = _sim.RunwayBlocker(a.Rwy.Rwy, a) ?? _sim.RunwayAssigned(a.Rwy.Rwy, a);
+                    if (occ != null)
+                        list.Add(new Alert(a, $"Piste {a.Rwy.Ident} nicht frei", $"{a.Callsign} landet ({nm:0.0} NM) – {occ.Callsign}: {_sim.StatusOf(occ)}", nm < 1.5f, nm - 10));
+                }
+            }
+            if (!a.IsGround || a.Blocker == null || a.Moving || a.BlockedSince < 0) continue;
+            double since = _sim.T - a.BlockedSince;
+            var b = a.Blocker;
+            if (b.Blocker == a && a.Id < b.Id && since > 20)
+                list.Add(new Alert(a, $"Blockade {a.Callsign} ↔ {b.Callsign}", "Gegenseitig blockiert – einer muss ausweichen (E) oder wenden", true, -20));
+            else if (b.Blocker != a && since > 90)
+                list.Add(new Alert(a, $"{a.Callsign} steht seit {(int)since / 60}:{(int)since % 60:00}", $"wartet auf {b.Callsign} ({_sim.StatusOf(b)})", false, 50 - since / 100));
+        }
+        return list.OrderBy(x => x.Severe ? 0 : 1).ThenBy(x => x.Order).Take(4).ToList();
+    }
+
+    void DrawAlerts()
+    {
+        _alertRects.Clear();
+        var alerts = CollectAlerts();
+        if (alerts.Count == 0) return;
+        float w = MathF.Min(460, _map.Width - 260);
+        float x = _map.X + (_map.Width - w) / 2, y = _map.Y + (_paused ? 56 : 12);
+        float pulse = Ui.Pulse(1.6f);
+        foreach (var al in alerts)
+        {
+            var c = al.Severe ? Ui.Bad : Ui.Warn;
+            var r = new Rectangle(x, y, w, 42);
+            _alertRects.Add(r);
+            bool hov = Ui.MouseIn(r);
+            Ui.Shadow(r, 8, 3);
+            Ui.Round(r, 8, Ui.Lerp(new Color(14, 17, 23, 240), c, hov ? 0.22f : 0.12f));
+            Ui.RoundLines(r, 8, al.Severe ? 1.5f : 1, Ui.Alpha(c, al.Severe ? 0.55f + 0.45f * pulse : 0.7f));
+            // warning triangle
+            var t = new Vector2(r.X + 20, r.Y + 21);
+            Raylib.DrawTriangle(t + new Vector2(0, -9), t + new Vector2(-9, 7), t + new Vector2(9, 7), c);
+            Ui.TextCentered("!", new Rectangle(t.X - 5, t.Y - 5, 10, 12), 12, new Color(14, 17, 23, 255), FontKind.Semi);
+            Ui.Text(Ui.Fit(al.Title, w - 50, 14, FontKind.Semi), r.X + 38, r.Y + 4, 14, Ui.Text1, FontKind.Semi);
+            Ui.Text(Ui.Fit(al.Detail, w - 50, 12), r.X + 38, r.Y + 22, 12, Ui.Lerp(Ui.Text2, c, 0.35f));
+            if (hov)
+            {
+                Ui.MouseBlocked = true;
+                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { Ui.ClickConsumed = true; _sel = al.Ac; _cam = al.Ac.Pos; _previewAt = 0; }
+            }
+            y += 48;
         }
     }
 
