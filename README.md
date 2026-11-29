@@ -10,13 +10,20 @@ Rollanweisungen, Pistenkreuzungen, Line-up, Startfreigaben und Übergabe an Depa
 dotnet run -c Release
 ```
 
-oder den fertigen Build starten: `publish\TowerSim.exe`, oder das ZIP `TowerSim-win-x64.zip` aus den
-[GitHub-Releases](https://github.com/Marabo75/towersimulator/releases) entpacken.
+oder aus den [GitHub-Releases](https://github.com/Marabo75/towersimulator/releases):
+
+- **`TowerSim-Setup.exe`** (empfohlen): installiert für den aktuellen Benutzer nach
+  `%LOCALAPPDATA%\Programs\TowerSim`, ohne Administratorrechte und ohne separate .NET-Runtime, mit Startmenü-Eintrag,
+  optionalem Desktop-Symbol und Deinstallation unter „Apps & Features“.
+- **`TowerSim-win-x64.zip`**: portabel zum Entpacken, benötigt die .NET 10 Runtime.
+
+Release-Dateien bauen: `powershell -ExecutionPolicy Bypass -File installer\build-release.ps1` (braucht Inno Setup 6)
+schreibt beide nach `dist\`.
 
 **Updates:** Beim Start fragt das Spiel bei GitHub nach dem neuesten Release (nur die öffentliche API, keine
 persönlichen Daten). Ist eine neuere Version da, erscheint unten rechts auf der Weltkarte ein Hinweis:
-„Herunterladen und installieren“ lädt das ZIP, „Jetzt neu starten und installieren“ ersetzt die Programmdateien
-und startet neu. Spielstände und Flughafendaten in `%LOCALAPPDATA%\TowerSim` bleiben erhalten. In einem
+„Herunterladen und installieren“ lädt das passende Paket (Setup bei installierten, ZIP bei portablen Kopien),
+„Jetzt neu starten und installieren“ ersetzt die Programmdateien und startet neu. Spielstände und Flughafendaten in `%LOCALAPPDATA%\TowerSim` bleiben erhalten. In einem
 Entwickler-Build (`bin\…`) wird nur auf die neue Version hingewiesen.
 
 **Speichern und Laden:** Im Tower speichert F5 (oder „Sichern“ bzw. das Menü unter Esc) die laufende Schicht
