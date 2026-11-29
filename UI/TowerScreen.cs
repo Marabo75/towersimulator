@@ -1209,6 +1209,15 @@ public sealed class TowerScreen
             right = $"Ldg {na.Callsign} {(int)eta / 60}:{(int)eta % 60:00}";
             rc = eta < 60 ? Ui.Warn : Ui.Accent;
         }
+        else if (e.Dep && _sim.IsDependent(e))
+        {
+            // dependent runway: departures only in gaps of the approach whose final crosses the departure path
+            var probe = new Aircraft { Rwy = e };
+            if (_sim.DependentConflict(probe, 60) is { } conflict) { right = $"Anflug {conflict.Callsign}"; rc = Ui.Warn; }
+            else { right = "Lücke – Start frei"; rc = Ui.Good; }
+            if (Ui.MouseIn(r) && occ == null && asg == null)
+                Ui.Tip($"Abhängige Piste: der Abflugweg von {e.Ident} kreuzt einen Endanflug. Starts nur in Lücken des Anflugs (sonst Strafpunkte).");
+        }
         else if (e.Dep && _sim.SinceTakeoff(e.Rwy) is double since && since < 600)
             right = $"Start vor {(int)since / 60}:{(int)since % 60:00}";
         if (right.Length > 0) Ui.TextRight(right, r.X + r.Width - 8, r.Y + 3, 12, rc, FontKind.Mono);

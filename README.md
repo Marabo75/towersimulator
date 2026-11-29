@@ -81,7 +81,10 @@ Abrollwege in Landerichtung wird nur für Starts genutzt, und Abflüge meiden ge
 solange eine reine Startpiste offen ist. Unter jeder aktiven Piste steht ihr Status (FREI, BELEGT oder
 FREIGABE mit Rufzeichen – Klick wählt das Flugzeug aus), dazu der Countdown zur nächsten Landung bzw.
 die Zeit seit dem letzten Start. Bei nur einer Pistenrichtung (z. B. LOWW) wird auf einer Piste gelandet
-und von einer zweiten, nicht kreuzenden gestartet.
+und von einer zweiten, nicht kreuzenden gestartet. Zusätzlich kann eine quer liegende Piste als **abhängige
+Startbahn** dazukommen (EDDF 18 West bei Betriebsrichtung 07), wenn der Verkehr sie ohne Kreuzung einer aktiven Piste
+erreicht und sie niemandem im Weg liegt: Ihr Abflugweg kreuzt einen Endanflug, gestartet werden darf nur in einer
+Lücke dieses Anflugs (Pistenstatus „Lücke – Start frei“ bzw. „Anflug …“), sonst gibt es Strafpunkte.
 
 **Bildschirm:** Links die Kontrollstreifen (Ankunft/Abflug, mit Wartezeit offener Anfragen), rechts das
 ausgewählte Flugzeug mit seinen Anweisungen, unten der Funkverkehr (Klick auf eine Zeile wählt das

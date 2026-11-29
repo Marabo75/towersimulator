@@ -112,6 +112,86 @@ public sealed partial class Simulation
             if (active.Any(e => e.Use == RunwayUse.Dep) && !active.Any(e => e.Use == RunwayUse.Arr))
                 foreach (var e in active.Where(e => e.Use == RunwayUse.Both && LandingExits(e) > 0)) e.Use = RunwayUse.Arr;
         }
+        AddDependentDepartures(ends.Where(e => e.Usable && Within(e)).ToList());
+    }
+
+    const float DepClimb = 6000, FinalLen = 15000;
+    static (Vector2 a, Vector2 b) DepPath(RunwayEnd e) => (e.Start, e.Start + e.Dir * (e.Rwy.Length + DepClimb));
+
+    /// <summary>
+    /// Extra departure-only runway off the main direction, as EDDF uses 18 West beside the 07/25 parallels. Only runways the
+    /// traffic reaches without crossing an active runway (EHAM 04/24 failed on that: 7× more stopped aircraft), that cross no
+    /// active runway, and whose departure path stays clear of go-arounds and other departure paths. A departure path through a
+    /// final makes the runway dependent: take-offs wait for a gap in that approach (<see cref="DependentConflict"/>).
+    /// </summary>
+    void AddDependentDepartures(List<RunwayEnd> cand)
+    {
+        bool Cuts((Vector2 a, Vector2 b) p, Vector2 c, Vector2 d) => Geo.SegIntersect(p.a, p.b, c, d, out _, out _, out _);
+        foreach (var e in cand.OrderByDescending(e => Wx.Headwind(e.Heading)))
+        {
+            var active = L.AllEnds.Where(x => x.Use != RunwayUse.Off).ToList();
+            if (active.Count == 0) return;
+            if (active.Any(x => x.Rwy == e.Rwy || MathF.Abs(Geo.AngleDiff(x.Heading, e.Heading)) < 25)) continue;
+            if (e.Rwy.Crossings.Any(c => active.Any(x => x.Rwy == c.Other))) continue;
+            var path = DepPath(e);
+            bool clash = active.Any(x =>
+                (x.Arr && Cuts(path, x.Threshold, x.Threshold + x.Dir * (x.Rwy.Length + DepClimb))) ||   // go-around
+                (x.Dep && Cuts(path, DepPath(x).a, DepPath(x).b)));
+            var blocked = active.Select(x => x.Rwy).ToHashSet();
+            if (clash || ReachableShare(e.Rwy, blocked) < 0.8f) continue;
+            // nor may it stand in the way of the other runways' traffic (EHAM 04: everyone else would have to cross it)
+            bool cutsOthers = blocked.Any(x =>
+            {
+                var without = blocked.Where(b => b != x).ToHashSet();
+                float before = ReachableShare(x, without);
+                without.Add(e.Rwy);
+                return ReachableShare(x, without) < before - 0.05f;
+            });
+            if (cutsOthers) continue;
+            e.Use = RunwayUse.Dep;
+        }
+    }
+
+    /// <summary>Share of the stands from which <paramref name="target"/> is reachable without touching one of <paramref name="blocked"/>.</summary>
+    float ReachableShare(Runway target, HashSet<Runway> blocked)
+    {
+        var stands = L.Stands.Where(s => !s.Bad && s.Node >= 0).ToList();
+        if (stands.Count == 0) return 0;
+        var seen = new bool[L.Nodes.Count];
+        var q = new Queue<int>();
+        foreach (int n in target.Nodes) { seen[n] = true; q.Enqueue(n); }
+        while (q.Count > 0)
+        {
+            int n = q.Dequeue();
+            foreach (int ei in L.Nodes[n].Edges)
+            {
+                int m = L.Edges[ei].Other(n);
+                if (seen[m]) continue;
+                if (L.Nodes[m].OnRunway is { } rw && rw != target && blocked.Contains(rw)) continue;
+                seen[m] = true; q.Enqueue(m);
+            }
+        }
+        return stands.Count(s => seen[s.Node]) / (float)stands.Count;
+    }
+
+    /// <summary>
+    /// Dependent runway: an arrival that will be over the point where our departure path cuts its final within
+    /// <paramref name="lookSec"/> seconds (or passed it less than 15 s ago). Null when the take-off is free.
+    /// </summary>
+    public Aircraft? DependentConflict(Aircraft ac, float lookSec = 45)
+    {
+        var e = ac.Rwy;
+        if (e == null) return null;
+        var path = DepPath(e);
+        foreach (var x in ArrEnds)
+        {
+            if (x.Rwy == e.Rwy) continue;
+            if (!Geo.SegIntersect(path.a, path.b, x.Threshold - x.Dir * FinalLen, x.Threshold, out var at, out _, out _)) continue;
+            float dx = Vector2.Distance(at, x.Threshold);
+            foreach (var o in Traffic)
+                if (o.Phase == Phase.Final && o.Rwy == x && (o.Dist - dx) / MathF.Max(o.Speed, 50) is var t && t > -15 && t < lookSec) return o;
+        }
+        return null;
     }
 
     /// <summary>
@@ -150,8 +230,20 @@ public sealed partial class Simulation
     public IEnumerable<RunwayEnd> ArrEnds => L.AllEnds.Where(e => e.Arr);
     public IEnumerable<RunwayEnd> DepEnds => L.AllEnds.Where(e => e.Dep);
 
-    /// <summary>Metres of extra taxi a crew accepts to avoid a mixed-mode runway when a departure-only runway is open.</summary>
-    public float MixedPenalty(RunwayEnd e) => e.Use == RunwayUse.Both && L.AllEnds.Any(o => o.Use == RunwayUse.Dep) ? 3000 : 0;
+    /// <summary>
+    /// Metres of extra taxi a crew accepts to avoid a mixed-mode runway when a departure-only runway is open, or a dependent
+    /// runway that has to wait for gaps in a crossing approach (EDDF 18 West is the overflow for 07C, not the first choice).
+    /// </summary>
+    public float MixedPenalty(RunwayEnd e) => (e.Use == RunwayUse.Both && L.AllEnds.Any(o => o.Use == RunwayUse.Dep) ? 3000 : 0) + (IsDependent(e) ? DependentPenalty : 0);
+
+    const float DependentPenalty = 3000;   // EDDF 90 runs: 0 / 1500 / 3000 / 6000 m all within noise of each other and of no 18 at all
+
+    /// <summary>The departure path of this end cuts the final of an active arrival runway.</summary>
+    public bool IsDependent(RunwayEnd e)
+    {
+        var p = DepPath(e);
+        return ArrEnds.Any(x => x.Rwy != e.Rwy && Geo.SegIntersect(p.a, p.b, x.Threshold - x.Dir * FinalLen, x.Threshold, out _, out _, out _));
+    }
 
     /// <summary>Metres of extra taxi a crew accepts per departure already heading for that runway.</summary>
     float QueuePenalty(RunwayEnd e, Aircraft me) =>
@@ -978,6 +1070,8 @@ public sealed partial class Simulation
             var r = ac.Rwy.Rwy;
             if (DepartureSeparation(ac, out double since, out double need) && since < need)
                 Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({since:0}s statt {need:0}s)", ac);
+            if (DependentConflict(ac) is { } dc)
+                Penalty(25, $"Abhängige Piste: Start in den Anflug von {dc.Callsign}", ac);
             _lastTakeoff[r] = (T, ac.Type.Wake);
         }
     }

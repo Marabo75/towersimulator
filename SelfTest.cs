@@ -170,6 +170,7 @@ public static class SelfTest
                 // lined up and waiting: take-off as soon as the runway is free and the separation is met
                 if (ac.Phase == Phase.LinedUp && !ac.TakeoffClr && ac.Rwy?.Rwy is { } lr && sim.RunwayBlocker(lr, ac) == null && sim.RunwayAssigned(lr, ac) == null &&
                     !(sim.DepartureSeparation(ac, out double sepSince, out double sepNeed) && sepSince < sepNeed) &&
+                    sim.DependentConflict(ac, 50) == null &&
                     !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < 2.3f * Geo.Nm))
                     Do(sim, ac, "Startfreigabe");
                 if (ac.Request == Req.None || ac.Standby) continue;
@@ -189,7 +190,7 @@ public static class SelfTest
                             bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm) ||
                                        (r != null && ArrivalEta(sim, r) < 90 + toGo);
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
-                                rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : "";
+                                rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : "";
                             if (why == "") Do(sim, ac, "Startfreigabe");
                             else if (r != null && ac.Blocker == null && OnlyRollingAhead(sim, ac, r) &&
                                      ArrivalEta(sim, r) > (sim.DepartureSeparation(ac, out double ss, out double sn) ? Math.Max(0, sn - ss) : 0) + 90)
