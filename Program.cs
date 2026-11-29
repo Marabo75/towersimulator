@@ -27,6 +27,7 @@ public static class Program
                 Updater.DownloadInBackground();
                 while (Updater.Status == Updater.State.Downloading) Thread.Sleep(200);
                 Console.WriteLine($"download: {Updater.Status} {Updater.Error}");
+                if (args.Contains("--install") && Updater.LaunchInstaller()) Console.WriteLine("installer started");
             }
             return;
         }
