@@ -9,6 +9,28 @@ public sealed class RouteHold
     public bool LineUp;          // the departure runway (needs line-up / take-off clearance)
     public bool Cleared;
     public bool Requested;
+    float _endS = -1;
+
+    /// <summary>
+    /// Route distance at which a crossing of <see cref="Rwy"/> is complete: after the route has been on the runway pavement
+    /// it is clear of it again (half the width plus 30 m – parallel taxiways 70-85 m out do not count). Taken from the geometry because the way from the holding point onto the
+    /// runway can be long (LOWW A6 runs beside 11/29 for 500 m after the hold – a fixed allowance let a take-off roll into it).
+    /// </summary>
+    public float EndS(GroundRoute r)
+    {
+        if (_endS >= 0) return _endS;
+        float fallback = S + 2 * Rwy.HoldDist + Rwy.Width;
+        bool entered = false;
+        for (float s = S; s <= MathF.Min(r.Length, S + 3000); s += 5)
+        {
+            float d = Rwy.CrossDist(r.PointAt(s));
+            bool along = Rwy.InZone(r.PointAt(s), Rwy.HoldDist, 60);
+            if (!entered && s > S + 400) return _endS = fallback;   // the runway is touched right after the hold, not later (EDDF: a line-up on the same runway 2.4 km on)
+            if (!entered && along && d < Rwy.Width / 2 + 15) entered = true;
+            else if (entered && (!along || d > Rwy.Width / 2 + 30)) return _endS = MathF.Max(s, fallback);   // clear of a rolling aircraft
+        }
+        return _endS = entered ? MathF.Max(r.Length, fallback) : fallback;
+    }
 }
 
 public sealed class GroundRoute

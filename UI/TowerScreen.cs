@@ -440,6 +440,13 @@ public sealed partial class TowerScreen
             }
         }
         if (_plan) { DrawPlan(); return; }
+        if (_sel.TaxiPlanned && _sel.PlannedOut is { } po)
+        {
+            // route planned during the pushback, issued when the push ends
+            for (int i = 1; i < po.Pts.Count; i++)
+                Raylib.DrawLineEx(W2S(po.Pts[i - 1]), W2S(po.Pts[i]), 2.5f, Ui.Alpha(Ui.Magenta, i % 2 == 0 ? 0.9f : 0.45f));
+            return;
+        }
         // preview of the taxi instruction
         int key = _sel.Id * 1000 + (int)_sel.Phase * 10 + _sel.Via.Count;
         if (_previewKey != key || Raylib.GetTime() - _previewAt > 1.0)
@@ -1095,6 +1102,7 @@ public sealed partial class TowerScreen
         if (a.Stand != null) route += $"   Stand {a.Stand.Ref}";
         Ui.Text(Ui.Fit(route, sr.Width - 24, 12, FontKind.Mono), x, sr.Y + 25, 12, Ui.Text3, FontKind.Mono);
         string st = _sim.StatusOf(a);
+        if (a.TaxiPlanned && a.Phase == Phase.Pushback) st += $" · Route geplant ({a.PlanEnd?.Ident})";
         if (!a.IsArrival && !a.TakeoffClr && (a.Request == Req.Departure || a.Phase == Phase.LinedUp))
         {
             var (ow, owhy) = _sim.TakeoffOutlook(a);

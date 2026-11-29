@@ -102,7 +102,8 @@ rollende Abflüge (solange keine Line-up-/Startfreigabe besteht) und für Ankün
 nummerierte Wegpunkte (der Router verbindet sie, ein Klick pro gewünschtem Rollweg genügt), ein Klick auf eine aktive
 Startbahn wählt Piste und Einstieg (die erlaubten Einstiege sind grün markiert). Die Planungsleiste zeigt die Route mit
 Rollwegen, Länge und zu kreuzenden Pisten; Rechtsklick oder Rücktaste nimmt den letzten Punkt zurück, Enter gibt genau
-diese Route frei, Esc bricht ab.
+diese Route frei, Esc bricht ab. Während des Pushbacks geplant ("after pushback, taxi …"), rollt das Flugzeug am Ende
+des Schubs direkt los, ohne sich erst rollbereit zu melden; die geplante Route ist gestrichelt zu sehen.
 
 **Notfälle** (auf der Weltkarte abschaltbar): Etwa alle 30–60 Minuten meldet ein Anflug einen Notfall. Bei **PAN PAN**
 (medizinisch) will er Vorrang bei der Landung. Bei **MAYDAY** (Triebwerksausfall) bleibt er nach der Landung auf der

@@ -73,6 +73,7 @@ public sealed class SaveGame
         public int Blocker = -1, FlowWaitFor = -1, GiveWayFor = -1; public double BlockedSince; public bool BlockReported;
         public double LastReroute, LastExitCheck; public bool Returning; public int AutoReroutes; public float GiveWayS; public double GiveWaySince;
         public Emergency Emergency; public bool EmergencyStopped; public double StopUntil;
+        public bool TaxiPlanned; public string PlanEnd = ""; public int PlanEntry = -1;
     }
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = false };
@@ -160,6 +161,7 @@ public sealed partial class Simulation
             BlockedSince = a.BlockedSince, BlockReported = a.BlockReported, LastReroute = a.LastReroute, LastExitCheck = a.LastExitCheck, Returning = a.Returning,
             AutoReroutes = a.AutoReroutes, GiveWayS = a.GiveWayS, GiveWaySince = a.GiveWaySince,
             Emergency = a.Emergency, EmergencyStopped = a.EmergencyStopped, StopUntil = a.StopUntil,
+            TaxiPlanned = a.TaxiPlanned, PlanEnd = a.PlanEnd?.Ident ?? "", PlanEntry = a.PlanEntry,
         };
         if (a.Exit != null)
             foreach (var r in L.Runways)
@@ -220,6 +222,7 @@ public sealed partial class Simulation
                 VoiceSeed = d.VoiceSeed, RollStartAlong = d.RollStartAlong, BlockedSince = d.BlockedSince, BlockReported = d.BlockReported,
                 LastReroute = d.LastReroute, LastExitCheck = d.LastExitCheck, Returning = d.Returning, AutoReroutes = d.AutoReroutes, GiveWayS = d.GiveWayS, GiveWaySince = d.GiveWaySince,
                 Emergency = d.Emergency, EmergencyStopped = d.EmergencyStopped, StopUntil = d.StopUntil,
+                TaxiPlanned = d.TaxiPlanned, PlanEnd = End(d.PlanEnd), PlanEntry = d.PlanEntry,
             };
             if (d.ExitIdx >= 0 && L.Runways.FirstOrDefault(r => r.Name == d.ExitRwy) is { } er && d.ExitIdx < er.Exits.Count) a.Exit = er.Exits[d.ExitIdx];
             byId[a.Id] = a;

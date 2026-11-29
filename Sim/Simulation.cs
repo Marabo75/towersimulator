@@ -882,6 +882,7 @@ public sealed partial class Simulation
                 ac.Stand = null;
                 ac.Phase = Phase.ReadyTaxi;
                 ac.Timer = T + 6 + Rng.Next(0, 18);
+                if (ac.TaxiPlanned) StartPlannedTaxi(ac);   // AtNode/BehindNode were set by BuildPushback
                 break;
             case Phase.TaxiIn:
                 ac.Route = null;

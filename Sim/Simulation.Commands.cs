@@ -266,7 +266,7 @@ public sealed partial class Simulation
         Traffic.FirstOrDefault(o => o != except && o.Rwy?.Rwy == r && (o.LineUpClr || o.TakeoffClr) &&
                                     o.Phase is Phase.TaxiOut or Phase.LinedUp or Phase.TakeoffRoll)
         ?? Traffic.FirstOrDefault(o => o != except && o.IsGround && o.Route != null &&
-                                       o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.S + 2 * r.HoldDist + r.Width > o.S));
+                                       o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.EndS(o.Route) > o.S));
 
     public Aircraft? ArrivalWithin(Runway r, float nm, Aircraft? except = null) =>
         Traffic.FirstOrDefault(o => o != except && o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < nm * Geo.Nm);
@@ -390,7 +390,7 @@ public sealed partial class Simulation
         ac.Reverse = false;        // the nose points to the stand – it moves nose first
         ac.Returning = true;
         ac.HoldPos = false;
-        ac.PlannedOut = null;
+        ac.PlannedOut = null; ac.TaxiPlanned = false; ac.Via.Clear();
         Atc(ac, $"pull forward onto stand {ac.Stand.Ref}", $"pull forward onto stand {Phrase.Spell(ac.Stand.Ref)}");
         Readback(ac, $"Pulling forward onto stand {ac.Stand.Ref}", $"Pulling forward onto stand {Phrase.Spell(ac.Stand.Ref)}");
     }
@@ -400,7 +400,7 @@ public sealed partial class Simulation
     {
         ac.Route = null; ac.S = 0; ac.Speed = 0;
         ac.Reverse = false; ac.Returning = false; ac.HoldPos = false;
-        ac.PlannedOut = null; ac.Blocker = null; ac.FlowWaitFor = null; ac.BlockedSince = -1;
+        ac.PlannedOut = null; ac.Blocker = null; ac.FlowWaitFor = null; ac.BlockedSince = -1; ac.TaxiPlanned = false; ac.Via.Clear();
         ac.Phase = Phase.AtStand;
         ac.Pos = ac.Stand!.P; ac.Heading = ac.Stand.Heading;
         ac.Stand.Occupant = ac;
@@ -427,6 +427,45 @@ public sealed partial class Simulation
         }
         else return false;
         ac.Via.Clear();
+        return true;
+    }
+
+    /// <summary>
+    /// Taxi route given during the pushback ("after pushback, taxi …"): planned from the point the push ends, announced
+    /// to the head-on avoidance at once (PlannedOut) and issued when the push is complete.
+    /// </summary>
+    public bool PrePlanTaxi(Aircraft ac, RunwayEnd end, int? entry)
+    {
+        if (ac.Phase != Phase.Pushback || ac.Returning || ac.AtNode < 0) return false;
+        var route = PlanToRunway(ac, end, (ac.AtNode, ac.BehindNode), entry);
+        if (route == null) return false;
+        ac.TaxiPlanned = true; ac.PlanEnd = end; ac.PlanEntry = entry ?? -1;
+        ac.Rwy = end;
+        ac.PlannedOut = route;
+        string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
+        string sVia = route.Via.Length > 0 ? $" via {Phrase.Taxiways(route.Via)}" : "";
+        Atc(ac, $"after pushback, taxi to holding point runway {end.Ident}{via}", $"after push back, taxi to holding point {end.Spoken}{sVia}");
+        Readback(ac, $"After pushback, taxi to holding point runway {end.Ident}{via}", $"After push back, taxi to holding point {end.Spoken}{sVia}");
+        return true;
+    }
+
+    /// <summary>Push complete: take the pre-planned route straight away (false if it is no longer possible).</summary>
+    bool StartPlannedTaxi(Aircraft ac)
+    {
+        if (!ac.TaxiPlanned || ac.PlanEnd == null) return false;
+        ac.TaxiPlanned = false;
+        var route = ac.PlanEnd.Use is RunwayUse.Dep or RunwayUse.Both ? PlanToRunway(ac, ac.PlanEnd, null, ac.PlanEntry >= 0 ? ac.PlanEntry : null) : null;
+        if (route == null)
+        {
+            ac.Via.Clear();
+            Sys($"{ac.Callsign}: vorgeplante Rollroute nicht mehr möglich – meldet sich rollbereit.", MsgKind.Warning);
+            return false;
+        }
+        ac.Rwy = ac.PlanEnd;
+        ApplyRoute(ac, route);
+        ac.Phase = Phase.TaxiOut;
+        ac.ClearRequest();
+        Pilot(ac, $"{ac.Callsign}, pushback complete, taxiing", $"{ac.Spoken}, push back complete, taxiing", 0.5);
         return true;
     }
 
@@ -503,6 +542,21 @@ public sealed partial class Simulation
         Readback(ac, $"Crossing runway {r.Name}", "Crossing");
     }
 
+    /// <summary>
+    /// A departure rolling on our runway that has not yet passed the point where we line up (an intersection entry ahead of
+    /// a full-length departure): lining up there puts us in its way.
+    /// </summary>
+    public Aircraft? RollingThrough(Aircraft ac)
+    {
+        var e = ac.Rwy;
+        if (e == null) return null;
+        float ours = ac.Phase == Phase.LinedUp ? e.AlongFromStart(ac.Pos)
+                   : ac.Route is { } r && r.Pts.Count > 0 ? e.AlongFromStart(r.Pts[^1]) - 45 : float.NaN;   // the entry (route ends 45 m down the runway)
+        if (float.IsNaN(ours)) return null;
+        return Traffic.FirstOrDefault(o => o != ac && o.Phase == Phase.TakeoffRoll && o.Rwy == e && !o.Aborting &&
+                                           e.AlongFromStart(o.Pos) < ours - 30);   // still behind our entry: it will roll through
+    }
+
     void LineUp(Aircraft ac)
     {
         var h = NextHold(ac);
@@ -511,7 +565,9 @@ public sealed partial class Simulation
         ac.ClearRequest();
         var arr = ArrivalWithin(ac.Rwy!.Rwy, 1.0f);
         var other = RunwayAssigned(ac.Rwy.Rwy, ac);
-        if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac, "Line-up auf belegte Piste");
+        var through = RollingThrough(ac);
+        if (through != null) Penalty(40, $"Line-up vor {through.Callsign} im Startlauf", ac, "Line-up vor startendem Verkehr");
+        else if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac, "Line-up auf belegte Piste");
         else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter 1 NM ist", ac, "Line-up vor Anflug");
         Atc(ac, $"runway {ac.Rwy.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
         Readback(ac, $"Lining up and waiting runway {ac.Rwy.Ident}", $"Line up and wait, {ac.Rwy.Spoken}");

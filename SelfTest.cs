@@ -78,6 +78,7 @@ public static class SelfTest
         int pushCmds = 0;
         var depWhy = new Dictionary<string, double>();
         var planStats = new Dictionary<string, int>(); var planRng = new Random(seed);   // --plantest
+        var prePlanned = new Dictionary<Aircraft, int>(); var preChecked = new HashSet<Aircraft>();
         var lastWende = new Dictionary<Aircraft, double>();
         var wendeTries = new Dictionary<Aircraft, int>();
         int wendeCmds = 0, giveWayCmds = 0;        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
@@ -175,6 +176,26 @@ public static class SelfTest
                     sim.DependentConflict(ac, 50) == null &&
                     !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < 2.3f * Geo.Nm))
                     Do(sim, ac, "Startfreigabe");
+                if (args.Contains("--plantest"))
+                {
+                    // plan during the pushback (every other one), then check that the push ends straight into that route
+                    if (ac.Phase == Phase.Pushback && !ac.Returning && ac.S > 3 && !prePlanned.ContainsKey(ac) && ac.Id % 2 == 0 && ac.Rwy != null)
+                    {
+                        var cand = L.Nodes.Where(n => n.OnRunway == null && n.StandOf == null && n.Edges.Any(ei => L.Edges[ei].Kind == EdgeKind.Taxiway) &&
+                                                      System.Numerics.Vector2.Distance(n.P, ac.Pos) is var dd && dd > 300 && dd < 1500).ToList();
+                        int via = cand.Count > 0 ? cand[planRng.Next(cand.Count)].Id : -1;
+                        if (via >= 0) ac.Via.Add(via);
+                        bool ok = sim.PrePlanTaxi(ac, ac.Rwy, null);
+                        if (!ok) { ac.Via.Clear(); planStats["pre: no route"] = planStats.GetValueOrDefault("pre: no route") + 1; }
+                        prePlanned[ac] = ok ? via : -2;
+                    }
+                    if (ac.Phase == Phase.TaxiOut && prePlanned.TryGetValue(ac, out int pv) && pv != -2 && ac.Route != null && !preChecked.Contains(ac))
+                    {
+                        preChecked.Add(ac);
+                        planStats["pre: taxied"] = planStats.GetValueOrDefault("pre: taxied") + 1;
+                        if (pv >= 0 && !ac.Route.NodeIds.Contains(pv)) planStats["pre: via missed"] = planStats.GetValueOrDefault("pre: via missed") + 1;
+                    }
+                }
                 if (ac.Request == Req.None || ac.Standby) continue;
                 if (!auto.TryGetValue(ac, out double since) || since > sim.T) { auto[ac] = sim.T; continue; }
                 if (sim.T - since < 4) continue;
@@ -365,11 +386,12 @@ public static class SelfTest
         {
             if (o == ac || !o.IsGround || o.Phase == Phase.Gone) continue;
             bool roll = o.Phase == Phase.TakeoffRoll && o.Rwy == ac.Rwy && !o.Aborting;
+            if (roll && sim.RollingThrough(ac) == o) return false;   // rolls through our (intersection) entry
             if (roll) { rolling = true; continue; }
             if (r.OnPavement(o.Pos)) return false;
             // another departure already cleared to line up, or a cleared crossing that has not passed yet
             if (o.Rwy?.Rwy == r && (o.LineUpClr || o.TakeoffClr) && o.Phase is Phase.TaxiOut or Phase.LinedUp) return false;
-            if (o.Route != null && o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.S + 2 * r.HoldDist + r.Width > o.S)) return false;
+            if (o.Route != null && o.Route.Holds.Any(h => h.Rwy == r && h.Cleared && !h.LineUp && h.EndS(o.Route) > o.S)) return false;
         }
         return rolling;
     }

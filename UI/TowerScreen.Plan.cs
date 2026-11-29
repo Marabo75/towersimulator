@@ -17,22 +17,23 @@ public sealed partial class TowerScreen
     string _planKey = "";
     Rectangle _planBar;
 
-    static bool CanPlan(Aircraft a) => !a.Collided && (a.IsArrival ? a.Phase is Phase.Vacated or Phase.TaxiIn : a.Phase is Phase.ReadyTaxi or Phase.TaxiOut)
+    static bool CanPlan(Aircraft a) => !a.Collided && (a.IsArrival ? a.Phase is Phase.Vacated or Phase.TaxiIn
+                                                                  : a.Phase is Phase.ReadyTaxi or Phase.TaxiOut || (a.Phase == Phase.Pushback && !a.Returning && a.AtNode >= 0))
                                        && !(a.Phase == Phase.TaxiOut && (a.TakeoffClr || a.LineUpClr));
 
     void StartPlan()
     {
         if (_sel == null || !CanPlan(_sel)) return;
         _plan = true; _planAc = _sel;
-        _planEnd = _sel.IsArrival ? null : _sel.Rwy;
-        _planEntry = null; _planKey = "";
-        _sel.Via.Clear();
+        _planEnd = _sel.IsArrival ? null : _sel.TaxiPlanned ? _sel.PlanEnd : _sel.Rwy;
+        _planEntry = _sel.TaxiPlanned && _sel.PlanEntry >= 0 ? _sel.PlanEntry : null; _planKey = "";
+        if (!_sel.TaxiPlanned) _sel.Via.Clear();   // a plan made during the pushback is edited, not restarted
     }
 
     void EndPlan()
     {
         _plan = false;
-        _planAc?.Via.Clear();
+        if (_planAc != null && !_planAc.TaxiPlanned) _planAc.Via.Clear();
         _planAc = null; _planRoute = null;
         _planBar = default;
     }
@@ -40,7 +41,13 @@ public sealed partial class TowerScreen
     void CommitPlan()
     {
         if (_planAc == null) return;
-        if (_sim.ManualTaxi(_planAc, _planEnd, _planEntry)) { _plan = false; _planAc = null; _planRoute = null; _planBar = default; _previewAt = 0; }
+        bool push = _planAc.Phase == Phase.Pushback;
+        bool ok = push ? _planEnd != null && _sim.PrePlanTaxi(_planAc, _planEnd, _planEntry) : _sim.ManualTaxi(_planAc, _planEnd, _planEntry);
+        if (ok)
+        {
+            if (push) Toast($"{_planAc.Callsign}: Route vorgeplant – rollt nach dem Pushback direkt los", false);
+            _plan = false; _planAc = null; _planRoute = null; _planBar = default; _previewAt = 0;
+        }
         else Toast("Diese Route ist nicht möglich – Wegpunkte ändern", true);
     }
 
@@ -102,7 +109,10 @@ public sealed partial class TowerScreen
         if (key != _planKey)
         {
             _planKey = key;
-            _planRoute = a.IsArrival ? _sim.PlanToStand(a) : _planEnd != null ? _sim.PlanToRunway(a, _planEnd, null, _planEntry) : null;
+            _planRoute = a.IsArrival ? _sim.PlanToStand(a)
+                       : _planEnd == null ? null
+                       : a.Phase == Phase.Pushback ? _sim.PlanToRunway(a, _planEnd, (a.AtNode, a.BehindNode), _planEntry)   // from where the push ends
+                       : _sim.PlanToRunway(a, _planEnd, null, _planEntry);
         }
         return _planRoute;
     }

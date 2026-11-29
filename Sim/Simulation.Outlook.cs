@@ -23,6 +23,8 @@ public sealed partial class Simulation
 
         if (DepartureSeparation(ac, out double since, out double need) && since < need)
             Need(need - since, ac.Type.Wake < Wake.H && need > 60 ? "Wirbelschleppe" : "Staffelung");
+        if (RollingThrough(ac) is { } rt)
+            Need(rt.Phase == Phase.TakeoffRoll ? 30 : 30, $"Startlauf {rt.Callsign} kommt durch");
         if (RunwayBlocker(r, ac) is { } b)
             Need(b.Phase switch { Phase.TakeoffRoll => 25, Phase.Landing => 45, _ => 30 }, $"Piste belegt ({b.Callsign})");
         else if (RunwayAssigned(r, ac) is { } asg)

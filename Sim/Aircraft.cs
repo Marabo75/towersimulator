@@ -58,6 +58,10 @@ public sealed class Aircraft
     public int AutoReroutes;   // automatic detours / turn-arounds so far (capped, then the controller has to help)
     /// <summary>Expected taxi route after the pushback – announced to the head-on avoidance before the clearance exists.</summary>
     public GroundRoute? PlannedOut;
+    /// <summary>Taxi route planned by the controller during the pushback; issued when the push is complete.</summary>
+    public bool TaxiPlanned;
+    public RunwayEnd? PlanEnd;
+    public int PlanEntry = -1;
     public Emergency Emergency;
     public bool EmergencyStopped;
     public double StopUntil;   // MAYDAY: standing on the runway for the fire services until then (-1 once released)
