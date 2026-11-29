@@ -3,3 +3,4 @@ obj/
 publish/
 *.png
 .vs/
+dist/

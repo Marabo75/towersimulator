@@ -12,7 +12,10 @@ namespace TowerSim;
 public static class Updater
 {
     public const string Repo = "Marabo75/towersimulator";
-    public const string AssetName = "TowerSim-win-x64.zip";
+    public const string ZipAsset = "TowerSim-win-x64.zip", SetupAsset = "TowerSim-Setup.exe";
+    /// <summary>Installed with TowerSim-Setup.exe (Inno Setup uninstaller next to the exe): update by running the new setup silently.</summary>
+    public static bool Installed => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+    static string AssetName => Installed ? SetupAsset : ZipAsset;
 
     public sealed record Release(Version Version, string Tag, string Name, string Notes, string? ZipUrl, long ZipSize, string PageUrl);
 
@@ -74,7 +77,7 @@ public static class Updater
             try
             {
                 Directory.CreateDirectory(WorkDir);
-                string zip = Path.Combine(WorkDir, $"{rel.Tag}.zip");
+                string zip = Path.Combine(WorkDir, Installed ? $"TowerSim-Setup-{rel.Tag}.exe" : $"{rel.Tag}.zip");
                 using (var resp = await Http.GetAsync(rel.ZipUrl, HttpCompletionOption.ResponseHeadersRead))
                 {
                     resp.EnsureSuccessStatusCode();
@@ -89,6 +92,7 @@ public static class Updater
                         if (total > 0) Progress = (float)done / total;
                     }
                 }
+                if (Installed) { _source = zip; Progress = 1; Status = State.Ready; return; }
                 string dir = Path.Combine(WorkDir, rel.Tag);
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
                 ZipFile.ExtractToDirectory(zip, dir);
@@ -117,7 +121,9 @@ public static class Updater
             "@echo off\r\n" +
             ":wait\r\n" +
             $"tasklist /FI \"PID eq {pid}\" | find \"{pid}\" >nul && (timeout /t 1 /nobreak >nul & goto wait)\r\n" +
-            $"robocopy \"{_source}\" \"{target}\" /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n" +
+            (Installed
+                ? $"\"{_source}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER\r\n"   // Inno Setup replaces the files and keeps the shortcuts
+                : $"robocopy \"{_source}\" \"{target}\" /E /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n") +
             $"start \"\" \"{exe}\"\r\n");
         Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{script}\"") { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = WorkDir });
         return true;

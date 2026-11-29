@@ -84,6 +84,38 @@ public static class Logo
         return img;
     }
 
+    /// <summary>Installer artwork: the small corner image and the tall image of the welcome page (BMP, as Inno Setup wants).</summary>
+    public static void WriteWizardImages(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        void Save(int w, int h, Action draw, string file)
+        {
+            var rt = Raylib.LoadRenderTexture(w, h);
+            Raylib.BeginTextureMode(rt);
+            draw();
+            Raylib.EndTextureMode();
+            var img = Raylib.LoadImageFromTexture(rt.Texture);
+            Raylib.ImageFlipVertical(ref img);
+            Raylib.ImageFormat(ref img, PixelFormat.UncompressedR8G8B8);
+            Raylib.ExportImage(img, Path.Combine(dir, file));
+            Raylib.UnloadImage(img);
+            Raylib.UnloadRenderTexture(rt);
+        }
+        Save(110, 110, () => { Raylib.ClearBackground(Color.White); Draw(new Vector2(55, 55), 104); }, "WizardSmall.bmp");
+        Save(328, 628, () =>
+        {
+            Raylib.ClearBackground(Ui.Bg);
+            for (int i = 24; i >= 1; i--) Raylib.DrawCircleV(new Vector2(164, 250), 40 + i * 9, new Color(77, 163, 255, 2 + (24 - i) / 3));
+            Draw(new Vector2(164, 250), 200);
+            int fs = 46;
+            float tw = Ui.Measure("TOWER", fs, FontKind.Display).X, sw = Ui.Measure("SIM", fs, FontKind.Display).X;
+            Ui.Text("TOWER", 164 - (tw + sw) / 2, 380, fs, Ui.Text1, FontKind.Display);
+            Ui.Text("SIM", 164 - (tw + sw) / 2 + tw, 380, fs, Ui.Yellow, FontKind.Display);
+            string tag = "Tower-Simulator";
+            Ui.Text(tag, 164 - Ui.Measure(tag, 18).X / 2, 440, 18, Ui.Text2);
+        }, "WizardImage.bmp");
+    }
+
     /// <summary>Writes a Windows .ico with PNG-compressed images (supported since Vista).</summary>
     public static void WriteIco(string path, params int[] sizes)
     {
