@@ -34,6 +34,7 @@ public sealed class SaveGame
     public List<MsgDto> Log = new(), Pending = new();
     public Dictionary<int, int> StandOccupant = new();          // stand index -> aircraft id
     public List<float[]> Splits = new();                        // runtime edge splits: [edge, x, y]
+    public ShiftStats Stats = new();
 
     public sealed class WxDto
     {
@@ -118,6 +119,7 @@ public sealed partial class Simulation
             NextArr = _nextArr, NextDep = _nextDep, NextId = _nextId, UsedCallsigns = _usedCallsigns.ToList(),
             Wx = new SaveGame.WxDto { Dir = Wx.Dir, Spd = Wx.Spd, Gust = Wx.Gust, Qnh = Wx.Qnh, Variable = Wx.Variable, Live = Wx.Live, Visibility = Wx.Visibility, Raw = Wx.Raw, TempC = Wx.TempC },
         };
+        g.Stats = Stats;
         foreach (var (ei, p) in L.Splits) g.Splits.Add(new[] { ei, p.X, p.Y });
         foreach (var e in L.AllEnds) g.RunwayUse[e.Ident] = e.Use;
         foreach (var (r, v) in _lastTakeoff) g.LastTakeoff[r.Name] = new[] { v.t, (double)(int)v.w };
@@ -177,6 +179,7 @@ public sealed partial class Simulation
         T = g.T; StartUtc = g.StartUtc; Score = g.Score; Landings = g.Landings; Departures = g.Departures; GoArounds = g.GoArounds; Incidents = g.Incidents;
         Station = g.Station; DepFreq = g.DepFreq; AppFreq = g.AppFreq; Atis = g.Atis; ArrPerHour = g.ArrPerHour; DepPerHour = g.DepPerHour;
         _nextArr = g.NextArr; _nextDep = g.NextDep; _nextId = g.NextId;
+        Stats = g.Stats ?? new ShiftStats();
         foreach (var c in g.UsedCallsigns) _usedCallsigns.Add(c);
         foreach (var e in L.AllEnds) e.Use = g.RunwayUse.GetValueOrDefault(e.Ident, RunwayUse.Off);
         foreach (var (name, v) in g.LastTakeoff)

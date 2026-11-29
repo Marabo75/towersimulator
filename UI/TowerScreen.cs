@@ -33,6 +33,7 @@ public sealed class TowerScreen
     public string Title => $"{_sim.Station} ({_sim.Apt.Code})";
 
     public void DebugSpeed(float s) => _speed = s;
+    public void DebugMenu() { _confirmExit = true; _confirmJustOpened = true; }
 
     public void DebugFocus(float scale, bool select)
     {
@@ -1301,29 +1302,91 @@ public sealed class TowerScreen
         Ui.Text(_toast, r.X + 32, r.Y + 8, 14, Ui.Alpha(Ui.Text1, a), FontKind.Semi);
     }
 
-    /// <summary>Shift menu (Esc): continue, save, or end the shift.</summary>
+    /// <summary>Shift menu (Esc) with the shift report: key figures, penalty points by cause, waiting times per request type.</summary>
     void DrawConfirm(int W, int H)
     {
-        Raylib.DrawRectangle(0, 0, W, H, new Color(0, 0, 0, 160));
-        var r = new Rectangle(W / 2 - 250, H / 2 - 120, 500, 240);
-        Ui.Shadow(r, 10, 6);
-        Ui.Card(r, Ui.Panel, Ui.BorderHi, 10);
+        Raylib.DrawRectangle(0, 0, W, H, new Color(0, 0, 0, 170));
+        var st = _sim.Stats;
+        float rw = MathF.Min(780, W - 80), rh = MathF.Min(520, H - 80);
+        var r = new Rectangle(W / 2 - rw / 2, H / 2 - rh / 2, rw, rh);
+        Ui.Shadow(r, 12, 6);
+        Ui.Card(r, Ui.Panel, Ui.BorderHi, 12);
         Ui.Round(new Rectangle(r.X, r.Y, r.Width, 4), 2, Ui.Yellow);
-        Ui.TextCentered("Schicht pausiert", new Rectangle(r.X, r.Y + 20, r.Width, 30), 20, Ui.Text1, FontKind.Semi);
-        Ui.TextCentered($"{_sim.Station} · {_sim.Utc:HH:mm}Z · {(int)(_sim.T / 60)} min im Dienst", new Rectangle(r.X, r.Y + 50, r.Width, 22), 13, Ui.Text2);
-        // shift summary
-        (string c, string v)[] kp = { ("Punkte", $"{_sim.Score}"), ("Landungen", $"{_sim.Landings}"), ("Abflüge", $"{_sim.Departures}"), ("G/A", $"{_sim.GoArounds}") };
-        float cw = (r.Width - 40) / kp.Length;
+        float x = r.X + 28, y = r.Y + 22, w = r.Width - 56;
+        Ui.Text("Schichtbericht", x, y, 22, Ui.Text1, FontKind.Semi);
+        Ui.TextRight($"{_sim.Station} · {_sim.Utc:HH:mm}Z · {(int)(_sim.T / 3600)}:{(int)(_sim.T / 60) % 60:00} h im Dienst", x + w, y + 6, 13, Ui.Text2);
+        y += 44;
+
+        // key figures
+        int pen = st.Penalties.Values.Sum(), bon = st.Bonuses.Values.Sum();
+        (string c, string v, Color col)[] kp =
+        {
+            ("Punkte", $"{_sim.Score}", _sim.Score >= 0 ? Ui.Text1 : Ui.Bad),
+            ("Landungen", $"{_sim.Landings}", Ui.Accent), ("Abflüge", $"{_sim.Departures}", Ui.Good),
+            ("Durchstarter", $"{_sim.GoArounds}", _sim.GoArounds > 0 ? Ui.Warn : Ui.Text1),
+            ("Bonus", $"+{bon}", Ui.Good), ("Abzüge", $"-{pen}", pen > 0 ? Ui.Bad : Ui.Text1),
+        };
+        float cw = w / kp.Length;
+        var kr = new Rectangle(x, y, w, 58);
+        Ui.Round(kr, 8, Ui.PanelHi);
         for (int i = 0; i < kp.Length; i++)
         {
-            var cr = new Rectangle(r.X + 20 + i * cw, r.Y + 84, cw, 44);
+            var cr = new Rectangle(x + i * cw, y + 8, cw, 44);
             Ui.TextCentered(kp[i].c.ToUpperInvariant(), cr with { Height = 14 }, 11, Ui.Text3, FontKind.Semi);
-            Ui.TextCentered(kp[i].v, cr with { Y = cr.Y + 16, Height = 26 }, 22, Ui.Text1, FontKind.Display);
+            Ui.TextCentered(kp[i].v, cr with { Y = cr.Y + 16, Height = 26 }, 22, kp[i].col, FontKind.Display);
+            if (i > 0) Raylib.DrawLineEx(new Vector2(cr.X, y + 12), new Vector2(cr.X, y + 46), 1, Ui.Border);
         }
-        float bw = (r.Width - 48 - 16) / 3, by = r.Y + r.Height - 62;
-        if (Ui.Button(new Rectangle(r.X + 24, by, bw, 40), "Weiter", primary: true, key: "Esc")) _confirmExit = false;
-        if (Ui.Button(new Rectangle(r.X + 32 + bw, by, bw, 40), "Speichern", key: "F5")) SaveShift();
-        if (Ui.Button(new Rectangle(r.X + 40 + 2 * bw, by, bw, 40), "Beenden", danger: true, tip: "Zurück zur Weltkarte – der Stand bleibt als Autosave erhalten")) { SaveShift(auto: true); ExitRequested = true; }
+        y += 76;
+
+        // penalty points by cause (left) and waiting times (right)
+        float colW = (w - 24) / 2, lx = x, rx = x + colW + 24, top = y, bottom = r.Y + r.Height - 80;
+        Ui.Caption("Abzüge nach Ursache", lx, y);
+        y += 20;
+        var causes = st.Penalties.OrderByDescending(kv => kv.Value).ToList();
+        if (causes.Count == 0) Ui.Text("Keine Abzüge – saubere Schicht.", lx, y + 4, 14, Ui.Good);
+        int maxPts = causes.Count > 0 ? causes[0].Value : 1;
+        foreach (var (cause, pts) in causes)
+        {
+            if (y + 34 > bottom) break;
+            int n = st.PenaltyCount.GetValueOrDefault(cause);
+            Ui.Text(Ui.Fit(cause, colW - 80, 13), lx, y, 13, Ui.Text1);
+            Ui.TextRight($"−{pts}", lx + colW, y, 13, Ui.Bad, FontKind.MonoBold);
+            var bar = new Rectangle(lx, y + 18, colW, 6);
+            Ui.Round(bar, 3, Ui.Surface);
+            Ui.Round(bar with { Width = MathF.Max(6, colW * pts / maxPts) }, 3, Ui.Alpha(Ui.Bad, 0.75f));
+            Ui.TextRight($"{n}×", lx + colW - 52, y + 1, 11, Ui.Text3, FontKind.Mono);
+            y += 34;
+        }
+
+        y = top;
+        Ui.Caption("Wartezeit bis zur Antwort", rx, y);
+        y += 20;
+        Ui.Text("Anfrage", rx, y, 11, Ui.Text3, FontKind.Semi);
+        Ui.TextRight("Anzahl", rx + colW - 150, y, 11, Ui.Text3, FontKind.Semi);
+        Ui.TextRight("Ø", rx + colW - 76, y, 11, Ui.Text3, FontKind.Semi);
+        Ui.TextRight("max", rx + colW, y, 11, Ui.Text3, FontKind.Semi);
+        y += 18;
+        Ui.HLine(rx, rx + colW, y - 3);
+        string Fmt(double s) => s >= 60 ? $"{(int)s / 60}:{(int)s % 60:00}" : $"{s:0} s";
+        Color Rate(double s) => s > 90 ? Ui.Bad : s > 40 ? Ui.Warn : Ui.Good;
+        var waits = st.Waits.Where(kv => kv.Value.N > 0).OrderBy(kv => kv.Key).ToList();
+        if (waits.Count == 0) Ui.Text("Noch keine beantworteten Anfragen.", rx, y + 4, 13, Ui.Text3);
+        foreach (var (req, wt) in waits)
+        {
+            if (y + 26 > bottom) break;
+            Ui.Text(ShiftStats.Name(req), rx, y + 4, 13, Ui.Text1);
+            Ui.TextRight($"{wt.N}", rx + colW - 150, y + 4, 13, Ui.Text2, FontKind.Mono);
+            Ui.TextRight(Fmt(wt.Mean), rx + colW - 76, y + 4, 13, Rate(wt.Mean), FontKind.MonoBold);
+            Ui.TextRight(Fmt(wt.Max), rx + colW, y + 4, 13, Rate(wt.Max), FontKind.Mono);
+            y += 26;
+        }
+        if (waits.Count > 0 && y + 40 < bottom)
+            Ui.Text("Ab 2 Minuten ohne Antwort kostet jede Minute 2 Punkte (Standby hält das an).", rx, y + 8, 11, Ui.Text3);
+
+        float bw = (w - 16) / 3, by = r.Y + r.Height - 62;
+        if (Ui.Button(new Rectangle(x, by, bw, 40), "Weiter", primary: true, key: "Esc")) _confirmExit = false;
+        if (Ui.Button(new Rectangle(x + bw + 8, by, bw, 40), "Speichern", key: "F5")) SaveShift();
+        if (Ui.Button(new Rectangle(x + 2 * bw + 16, by, bw, 40), "Schicht beenden", danger: true, tip: "Zurück zur Weltkarte – der Stand bleibt als Autosave erhalten")) { SaveShift(auto: true); ExitRequested = true; }
         if (Raylib.IsKeyPressed(KeyboardKey.F5)) SaveShift();
         if (_confirmJustOpened) _confirmJustOpened = false;
         else if (Raylib.IsKeyPressed(KeyboardKey.Escape)) _confirmExit = false;

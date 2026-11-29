@@ -95,6 +95,13 @@ einer 6-Minuten-Zeitleiste (grün: Landefreigabe erteilt, orange: Freigabe fäll
 Abstand); Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
 sobald die Freigabe erteilt ist.
 
+**Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
+und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
+die Schicht beendet. Der Bericht wird mit dem Spielstand gesichert.
+
+**Einstellungen** wie Verkehrsaufkommen, Echtwetter, Sprachausgabe, Kartenausschnitt, zuletzt gewählter Flughafen
+und Fenstergröße merkt sich das Spiel in `%LOCALAPPDATA%\TowerSim\settings.json`.
+
 ## Simulierte Abläufe und Regeln
 
 - Ankünfte melden sich etwa 10 NM vor der Schwelle auf dem ILS. Ohne Landefreigabe starten sie bei 0,35 NM durch, ebenso bei belegter Piste.

@@ -34,7 +34,10 @@ public static class Program
 
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint);
-        Raylib.InitWindow(1600, 920, "TowerSim – Tower-Simulator");
+        var settings = Settings.Load();
+        bool persist = args.Length == 0;   // test and screenshot runs leave the player's settings alone
+        Raylib.InitWindow(persist ? Math.Max(1280, settings.WindowW) : 1600, persist ? Math.Max(760, settings.WindowH) : 920, "TowerSim – Tower-Simulator");
+        if (settings.Maximized && persist) Raylib.MaximizeWindow();
         Raylib.SetWindowMinSize(1280, 760);
         Raylib.SetExitKey(KeyboardKey.Null);
         Raylib.SetTargetFPS(60);
@@ -79,7 +82,7 @@ public static class Program
                     if (bootTask!.IsCompleted && (Raylib.GetTime() > 2.8 || skip || bootTask.IsFaulted))
                     {
                         if (bootTask.IsFaulted) { error = bootTask.Exception?.GetBaseException().Message; DrawStatus("Fehler beim Laden der Grunddaten: " + error + "\nInternetverbindung prüfen und neu starten.", false); break; }
-                        worldScreen = new WorldMapScreen(db!, world!);
+                        worldScreen = new WorldMapScreen(db!, world!, persist ? settings : null);
                         screen = Screen.World;
                         goto case Screen.World;
                     }
@@ -98,6 +101,7 @@ public static class Program
                         worldScreen.ForceReload = false;
                         error = null;
                         loadDensity = density;
+                        if (persist) { worldScreen.Store(settings); settings.Save(); }
                         loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, voice, cts.Token));
                         screen = Screen.Loading;
                     }
@@ -127,7 +131,9 @@ public static class Program
                             break;
                         }
                         tower = new TowerScreen(loadTask.Result, loadDensity);
+                        voice.Enabled = persist && settings.Voice && voice.Available;
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
+                        if (args.Contains("--menu")) tower.DebugMenu();
                         if (ArgVal(args, "--zoom") is string z) tower.DebugFocus(float.Parse(z, System.Globalization.CultureInfo.InvariantCulture), args.Contains("--select"));
                         screen = Screen.Tower;
                         goto case Screen.Tower;
@@ -140,6 +146,7 @@ public static class Program
                     tower!.Frame();
                     if (tower.ExitRequested)
                     {
+                        if (persist) { settings.Voice = voice.Enabled; settings.Save(); }
                         voice.Enabled = false;
                         tower = null;
                         screen = Screen.World;
@@ -161,6 +168,14 @@ public static class Program
                 if (a != null) { worldScreen.Focus(a); worldScreen.StartRequested = a; }
             }
             Raylib.EndDrawing();
+        }
+        if (persist)
+        {
+            worldScreen?.Store(settings);
+            if (tower != null) settings.Voice = voice.Enabled;
+            settings.Maximized = Raylib.IsWindowMaximized();
+            if (!settings.Maximized) { settings.WindowW = Raylib.GetScreenWidth(); settings.WindowH = Raylib.GetScreenHeight(); }
+            settings.Save();
         }
         Raylib.CloseWindow();
     }

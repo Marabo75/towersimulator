@@ -219,6 +219,7 @@ public static class SelfTest
                     Console.WriteLine($"{sim.StartUtc.AddSeconds(m.Time):HH:mm:ss} {m.Kind,-7} {m.Text}");
             }
         }
+        foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
         Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}");

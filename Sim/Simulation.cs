@@ -269,13 +269,14 @@ public sealed partial class Simulation
 
     public void Sys(string text, MsgKind kind = MsgKind.System) => Log.Add(new RadioMsg { Time = T, From = "", Text = text, Kind = kind });
 
-    void Penalty(int pts, string reason, Aircraft? ac = null)
+    void Penalty(int pts, string reason, Aircraft? ac = null, string? cause = null)
     {
         Score -= pts;
+        Stats.AddPenalty(cause ?? reason, pts);
         Sys($"−{pts}: {reason}{(ac != null ? " (" + ac.Callsign + ")" : "")}", MsgKind.Warning);
     }
 
-    void Bonus(int pts, string reason) { Score += pts; }
+    void Bonus(int pts, string reason) { Score += pts; Stats.AddBonus(reason, pts); }
 
     // ------------------------------------------------------------------ main update
 
@@ -304,6 +305,7 @@ public sealed partial class Simulation
         if (Log.Count > 400) Log.RemoveRange(0, 100);
 
         Spawner();
+        TrackRequests();
         BuildUpcoming();
         foreach (var ac in Traffic.ToList())
         {
@@ -328,6 +330,7 @@ public sealed partial class Simulation
             {
                 ac.NextWaitPenalty = T + 60;
                 Score -= 2;
+                Stats.AddPenalty("Anfrage länger als 2 min offen", 2);
                 if (T - ac.RequestTime < 190) Sys($"{ac.Callsign} wartet seit über 2 Minuten auf eine Antwort (−2/min)", MsgKind.Warning);
             }
         }
@@ -395,7 +398,7 @@ public sealed partial class Simulation
             if (blocker != null)
             {
                 StartGoAround(ac, "runway occupied");
-                Penalty(40, $"Durchstarten – Piste belegt durch {blocker.Callsign}", ac);
+                Penalty(40, $"Durchstarten – Piste belegt durch {blocker.Callsign}", ac, "Durchstarten – Piste belegt");
                 return;
             }
         }
@@ -1069,9 +1072,9 @@ public sealed partial class Simulation
             ac.Heading = ac.Rwy!.Heading;
             var r = ac.Rwy.Rwy;
             if (DepartureSeparation(ac, out double since, out double need) && since < need)
-                Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({since:0}s statt {need:0}s)", ac);
+                Penalty(25, $"Wirbelschleppen-/Abflugstaffelung unterschritten ({since:0}s statt {need:0}s)", ac, "Abflugstaffelung unterschritten");
             if (DependentConflict(ac) is { } dc)
-                Penalty(25, $"Abhängige Piste: Start in den Anflug von {dc.Callsign}", ac);
+                Penalty(25, $"Abhängige Piste: Start in den Anflug von {dc.Callsign}", ac, "Abhängige Piste: Start in den Anflug");
             _lastTakeoff[r] = (T, ac.Type.Wake);
         }
     }
@@ -1194,7 +1197,7 @@ public sealed partial class Simulation
                     a.Collided = b.Collided = true;
                     a.Timer = b.Timer = T;
                     Incidents++;
-                    Penalty(150, $"KOLLISION zwischen {a.Callsign} und {b.Callsign}!");
+                    Penalty(150, $"KOLLISION zwischen {a.Callsign} und {b.Callsign}!", null, "Kollision");
                 }
             }
     }

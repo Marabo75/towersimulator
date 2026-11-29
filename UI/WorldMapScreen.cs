@@ -23,12 +23,26 @@ public sealed class WorldMapScreen
     double _savesAt = -99;
     string? _confirmDelete;
 
-    public WorldMapScreen(AirportDatabase db, WorldMapData map)
+    public WorldMapScreen(AirportDatabase db, WorldMapData map, Settings? s = null)
     {
         _db = db; _map = map;
         _center = new Vector2(10, MercY(48));
-        Updater.CheckInBackground();
         _zoom = 6;
+        if (s != null)
+        {
+            Density = s.Density; LiveWeather = s.LiveWeather;
+            if (!float.IsNaN(s.MapY)) { _center = new Vector2(s.MapLon, s.MapY); _zoom = Math.Clamp(s.MapZoom, 2.2f, 4000f); }
+            _selected = db.Airports.FirstOrDefault(a => a.Code == s.LastAirport);
+        }
+        Updater.CheckInBackground();
+    }
+
+    /// <summary>Writes the map view and choices back into the settings.</summary>
+    public void Store(Settings s)
+    {
+        s.Density = Density; s.LiveWeather = LiveWeather;
+        s.MapLon = _center.X; s.MapY = _center.Y; s.MapZoom = _zoom;
+        s.LastAirport = _selected?.Code ?? "";
     }
 
     static float MercY(float lat)

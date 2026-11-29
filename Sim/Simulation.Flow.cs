@@ -103,7 +103,7 @@ public sealed partial class Simulation
         if (route == null) { Sys("Nach dem Wenden keine Route zum Ziel gefunden.", MsgKind.Warning); return; }
         ApplyRoute(ac, route);
         ac.Speed = 0;
-        if (!auto) Score -= 5;
+        if (!auto) { Score -= 5; Stats.AddPenalty("Angeordnete Wenden", 5); }
         string via = route.Via.Length > 0 ? $", then via {route.Via}" : "";
         Atc(ac, $"turn around{via}", $"make a one eighty{(route.Via.Length > 0 ? ", then via " + Phrase.Taxiways(route.Via) : "")}");
         Readback(ac, "Turning around", "Turning around");
