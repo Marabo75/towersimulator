@@ -27,7 +27,7 @@ public static class SelfTest
         var L = LayoutBuilder.Build(apt, osm);
         Console.WriteLine($"Layout {(L.FromOsm ? "OSM" : "synthetic")} in {sw.ElapsedMilliseconds} ms: nodes {L.Nodes.Count}, edges {L.Edges.Count}, runways {L.Runways.Count}, stands {L.Stands.Count} ({L.Stands.Count(s => s.Bad)} on through lanes), aprons {L.Aprons.Count}, buildings {L.Buildings.Count}");
         foreach (var r in L.Runways)
-            Console.WriteLine($"  RWY {r.Name} len {r.Length:0} m width {r.Width:0} exits {r.Exits.Count} nodes {r.Nodes.Count}  thr1 {r.E1.AlongFromStart(r.E1.Threshold):0} m  thr2 {r.E2.AlongFromStart(r.E2.Threshold):0} m");
+            Console.WriteLine($"  RWY {r.Name} len {r.Length:0} m width {r.Width:0} exits {r.Exits.Count} nodes {r.Nodes.Count}  thr1 {r.E1.AlongFromStart(r.E1.Threshold):0} m  thr2 {r.E2.AlongFromStart(r.E2.Threshold):0} m{string.Concat(r.Crossings.Select(c => $"  crosses {c.Other.Name} at {r.E1.Ident}+{r.E1.AlongFromStart(c.At):0} m"))}");
 
         if (args.Contains("--exits"))
         {
@@ -43,6 +43,13 @@ public static class SelfTest
             var types = new[] { "A320", "B738", "A333", "B77W", "A388" }.Select(AircraftDb.Get).ToList();
             foreach (var s in L.Stands.OrderBy(s => s.Ref))
                 Console.WriteLine($"  STAND {s.Ref,-6} span {s.MaxSpan,3:0} lane {s.LaneDist,5:0} m bad={s.Bad} pos={s.P.X:0},{s.P.Y:0} fits={string.Join(",", types.Where(s.Fits).Select(t => t.Icao))}");
+            // TS_NEAR=x,y,radius prints the graph around a point
+            if ((Environment.GetEnvironmentVariable("TS_NEAR") ?? "").Split(',') is [var nx, var ny, var nr])
+            {
+                var c = new System.Numerics.Vector2(float.Parse(nx), float.Parse(ny)); float rad = float.Parse(nr);
+                foreach (var e in L.Edges.Where(e => Geo.DistPointSeg(c, L.Nodes[e.A].P, L.Nodes[e.B].P, out _) < rad))
+                    Console.WriteLine($"  EDGE {e.Id} {e.Kind} '{e.Name}' {e.A}({L.Nodes[e.A].P.X:0},{L.Nodes[e.A].P.Y:0} deg {L.Nodes[e.A].Edges.Count} {L.Nodes[e.A].StandOf?.Ref}) - {e.B}({L.Nodes[e.B].P.X:0},{L.Nodes[e.B].P.Y:0} deg {L.Nodes[e.B].Edges.Count} {L.Nodes[e.B].StandOf?.Ref}) stand={e.Stand?.Ref}");
+            }
             foreach (var t in types)
                 Console.WriteLine($"  TYPE {t.Icao} r={t.Radius:0}: span ok {L.Stands.Count(s => !s.Bad && s.MaxSpan >= t.SpanM * 0.95f)}, also lane free {L.Stands.Count(s => !s.Bad && s.Fits(t))}");
             return;

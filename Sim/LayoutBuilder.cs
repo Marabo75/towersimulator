@@ -523,6 +523,11 @@ public static class LayoutBuilder
         // parking point mapped onto a through taxilane: an aircraft parked there would block the lane for everybody
         foreach (var s in L.Stands)
             if (L.Nodes[s.Node].Edges.Count(ei => L.Edges[ei].Kind is EdgeKind.Taxiway or EdgeKind.Taxilane) >= 2) s.Bad = true;
+        // intersecting runways (centre lines, pavement ends included)
+        foreach (var r in L.Runways)
+            foreach (var o in L.Runways)
+                if (o != r && Geo.SegIntersect(r.P1, r.P2, o.P1, o.P2, out var hit, out _, out _))
+                    r.Crossings.Add((o, hit));
         // how close the nearest lane of other traffic passes: everything except the stand's own stub up to the first junction
         foreach (var s in L.Stands)
         {
@@ -540,8 +545,10 @@ public static class LayoutBuilder
                     if (seen.Add(m)) stack.Push(m);
                 }
             }
+            // the lead-in lines of other stands count as well (LOWW: F51's lead-in passes 14 m from F53's parking point);
+            // stands with the same ref are alternative positions on the same spot (MARS) and never used together
             foreach (var e in L.Edges)
-                if (e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane && !own.Contains(e.Id))
+                if ((e.Kind is EdgeKind.Taxiway or EdgeKind.Taxilane || (e.Kind == EdgeKind.Stand && e.Stand != null && e.Stand.Ref != s.Ref)) && !own.Contains(e.Id))
                     s.LaneDist = MathF.Min(s.LaneDist, Geo.DistPointSeg(s.P, L.Nodes[e.A].P, L.Nodes[e.B].P, out _));
         }
         // runway exits

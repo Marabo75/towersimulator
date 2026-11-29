@@ -18,7 +18,7 @@ public sealed partial class Simulation
             if (longest < 1500 && (at.Jet && at.SpanM > 30)) return false;
             if (longest < 1000 && at.Wake >= Wake.M) return false;
             if (at.Wake == Wake.J && (!Apt.Large || longest < 2900)) return false;
-            if (L.Stands.Count > 0 && L.Stands.Max(s => s.MaxSpan) < at.SpanM * 0.9f) return false;
+            if (L.Stands.Count > 0 && !L.Stands.Any(s => !s.Bad && s.MaxSpan >= at.SpanM * 0.9f && s.LeavesLaneFree(at))) return false;
             return true;
         }
         var list = new List<(Airline?, float, string[])>();
@@ -196,7 +196,7 @@ public sealed partial class Simulation
         var fit = free.Where(s => s.Fits(ac.Type)).ToList();
         // do not waste the big stands on small aircraft if possible
         var snug = fit.Where(s => s.MaxSpan < ac.Type.SpanM * 1.9f + 10).ToList();
-        var pool = snug.Count > 0 ? snug : fit.Count > 0 ? fit : free.OrderByDescending(s => s.MaxSpan).Take(1).ToList();
+        var pool = snug.Count > 0 ? snug : fit.Count > 0 ? fit : free.OrderByDescending(s => s.LeavesLaneFree(ac.Type)).ThenByDescending(s => s.MaxSpan).Take(1).ToList();
         var st = pool[Rng.Next(pool.Count)];
         st.Occupant = ac;
         ac.Stand = st;

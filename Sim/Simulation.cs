@@ -78,7 +78,13 @@ public sealed partial class Simulation
         // where are the stands? (arrivals land on the outer runway and cross departure-only runways)
         var c = L.Stands.Count > 0 ? new Vector2(L.Stands.Average(s => s.P.X), L.Stands.Average(s => s.P.Y)) : Vector2.Zero;
         float Off(RunwayEnd e) => Vector2.Dot((e.Rwy.P1 + e.Rwy.P2) / 2 - c, normal);
-        if (active.Count == 1) active[0].Use = RunwayUse.Both;
+        if (active.Count == 1)
+        {
+            active[0].Use = RunwayUse.Both;
+            // no parallel runway: land on one runway and depart from a converging one, as LOWW does (land 34, depart 29)
+            var pair = DivergentPair(ends.Where(e => e.Usable && Within(e)).ToList());
+            if (pair is var (arr, dep)) { active[0].Use = RunwayUse.Off; arr.Use = RunwayUse.Arr; dep.Use = RunwayUse.Dep; }
+        }
         else
         {
             var pos = active.Where(e => Off(e) >= 0).OrderBy(Off).ToList();
@@ -101,6 +107,27 @@ public sealed partial class Simulation
                 if (d != null) (a.Use, d.Use) = (d.Use, a.Use);
             }
         }
+    }
+
+    /// <summary>
+    /// Landing runway end plus departure runway end on two non-parallel runways that do not cross on the ground, where the
+    /// departures stay out of the final approach (and, if possible, out of the go-around path). Null if there is none.
+    /// </summary>
+    (RunwayEnd arr, RunwayEnd dep)? DivergentPair(List<RunwayEnd> cand)
+    {
+        (RunwayEnd, RunwayEnd)? best = null; float bestScore = float.MinValue;
+        foreach (var a in cand)
+            foreach (var d in cand)
+            {
+                if (a.Rwy == d.Rwy || MathF.Abs(Geo.AngleDiff(a.Heading, d.Heading)) < 25 || a.Rwy.Crossings.Any(c => c.Other == d.Rwy)) continue;
+                if (LandingExits(a) == 0) continue;
+                var d1 = d.Start; var d2 = d.Start + d.Dir * (d.Rwy.Length + 6000);
+                if (Geo.SegIntersect(d1, d2, a.Threshold - a.Dir * 15000, a.Threshold, out _, out _, out _)) continue;   // through the final
+                bool goAround = Geo.SegIntersect(d1, d2, a.Threshold, a.Threshold + a.Dir * (a.Rwy.Length + 6000), out _, out _, out _);
+                float score = (goAround ? -100 : 0) + Wx.Headwind(a.Heading) + Wx.Headwind(d.Heading) + LandingExits(a) * 0.1f;
+                if (score > bestScore) { bestScore = score; best = (a, d); }
+            }
+        return best;
     }
 
     /// <summary>Exits a landing on <paramref name="e"/> can take between 900 m past the threshold and 300 m before the end.</summary>

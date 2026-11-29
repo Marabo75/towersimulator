@@ -61,6 +61,8 @@ public sealed class Runway
     public float HoldDist = 85;
     public HashSet<int> Nodes = new();
     public List<RunwayExit> Exits = new();
+    /// <summary>Other runways whose centre line crosses this one, and where.</summary>
+    public List<(Runway Other, Vector2 At)> Crossings = new();
     public float Along(Vector2 p) => Vector2.Dot(p - P1, Dir);
     public float CrossDist(Vector2 p) => MathF.Abs(Geo.Cross(Dir, p - P1));
     public bool InZone(Vector2 p, float lateral, float endMargin = 40)

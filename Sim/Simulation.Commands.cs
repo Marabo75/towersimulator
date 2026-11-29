@@ -133,6 +133,13 @@ public sealed partial class Simulation
                 if (old.Holds.Any(o => o.Cleared && o.Rwy == h.Rwy && Vector2.Distance(old.PointAt(o.S), hp) < 40)) h.Cleared = true;
             }
         }
+        // a new way to another holding point voids a line-up / take-off clearance: otherwise the aircraft stops at the
+        // uncleared line-up hold without calling again and keeps the runway reserved (LOWW: VLG4786 turned around after line-up)
+        if (ac.Phase == Phase.TaxiOut && (ac.LineUpClr || ac.TakeoffClr) && route.Holds.Any(h => h.LineUp && !h.Cleared))
+        {
+            ac.LineUpClr = ac.TakeoffClr = false;
+            foreach (var h in route.Holds.Where(h => h.LineUp)) h.Requested = false;
+        }
         ac.Route = route;
         ac.S = 0;
         ac.Reverse = false;
