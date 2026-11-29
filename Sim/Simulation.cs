@@ -553,11 +553,20 @@ public sealed partial class Simulation
         a.Blocker = null;
         if (a.Route == null) return float.MaxValue;
         var myDir = a.Route.DirAt(a.S);
+        var leaders = Leaders(a, look);
         for (float d = 5; d < look; d += 5)
         {
             float s = a.S + d;
             if (s > a.Route.Length + 2) break;
             var p = a.Route.PointAt(s);
+            // in trail: keep clear of the leader's next stretch too, not only of its body – on a sharp turn the leader's
+            // onward path swings back towards us (EGLL: EIN67TD turned 95° and found BAW2TX, close behind, in its way)
+            foreach (var (b, pts) in leaders)
+            {
+                float rr = (a.Type.Radius + b.Type.Radius) * 0.85f + 2;
+                foreach (var q in pts)
+                    if (Vector2.Distance(q, p) < rr) { a.Blocker = b; return MathF.Max(0, d - 6); }
+            }
             foreach (var b in Traffic)
             {
                 if (b == a || !b.IsGround || b.Phase == Phase.Gone) continue;
@@ -588,6 +597,30 @@ public sealed partial class Simulation
             }
         }
         return float.MaxValue;
+    }
+
+    /// <summary>
+    /// Taxiing aircraft that <paramref name="a"/> follows in trail (a's route ahead runs through their position in the same
+    /// direction), with sample points of their next 100 m.
+    /// </summary>
+    List<(Aircraft b, List<Vector2> pts)> Leaders(Aircraft a, float look)
+    {
+        var res = new List<(Aircraft, List<Vector2>)>();
+        if (a.Route == null || a.Phase is not (Phase.TaxiOut or Phase.TaxiIn or Phase.Vacated)) return res;
+        foreach (var b in Traffic)
+        {
+            if (b == a || b.Route == null || b.Phase is not (Phase.TaxiOut or Phase.TaxiIn or Phase.Vacated) || b.Reverse) continue;
+            if (Vector2.Distance(a.Pos, b.Pos) > look + 60) continue;
+            var bdir = b.Route.DirAt(b.S);
+            bool follows = false;
+            for (float d = 0; d < look + 60 && a.S + d <= a.Route.Length; d += 5)
+                if (Vector2.Distance(a.Route.PointAt(a.S + d), b.Pos) < 6 && Vector2.Dot(a.Route.DirAt(a.S + d), bdir) > 0.7f) { follows = true; break; }
+            if (!follows) continue;
+            var pts = new List<Vector2>();
+            for (float d = 10; d <= 100 && b.S + d <= b.Route.Length; d += 5) pts.Add(b.Route.PointAt(b.S + d));
+            res.Add((b, pts));
+        }
+        return res;
     }
 
     void UpdateGround(Aircraft ac, float dt)
