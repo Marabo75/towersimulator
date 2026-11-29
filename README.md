@@ -92,7 +92,8 @@ Flugzeug). Oben auf der Karte erscheinen Alarmkarten für fehlende Landefreigabe
 belegte Piste, gegenseitige Blockaden und lange stehende Flugzeuge; ein Klick springt zum Flugzeug.
 Die Windrose zeigt Wind und aktive Pisten. Oben links zeigt die **Anflugsequenz** je Landebahn alle Anflüge auf
 einer 6-Minuten-Zeitleiste (grün: Landefreigabe erteilt, orange: Freigabe fällig, rot markiert: weniger als 70 s
-Abstand); Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
+Abstand); darunter die **Abflugfolge** je Startbahn mit der Zeit, ab der der Start möglich ist (Tooltip nennt den Grund:
+Staffelung, Wirbelschleppe, Landung, kreuzender Anflug …). Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
 sobald die Freigabe erteilt ist.
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache

@@ -683,7 +683,9 @@ public sealed class TowerScreen
         if (ends.Count == 0) return;
         const float Span = 360;
         float w = 360, rowH = 34;
-        var card = new Rectangle(_map.X + 12, _map.Y + 12, w, 26 + ends.Count * rowH + 16);
+        var depQ = _sim.DepEnds.Select(e => (e, q: _sim.DepartureQueue(e))).ToList();
+        float depH = depQ.Count > 0 ? 22 + depQ.Count * 26 : 0;
+        var card = new Rectangle(_map.X + 12, _map.Y + 12, w, 26 + ends.Count * rowH + 16 + depH);
         _seqCard = card;
         Ui.Round(card, 8, new Color(8, 10, 14, 200));
         Ui.RoundLines(card, 8, 1, Ui.Border);
@@ -733,11 +735,42 @@ public sealed class TowerScreen
             float tw = Ui.Measure(t, 10, FontKind.Mono).X;
             Ui.Text(t, m == 6 ? X(m * 60) - tw + 3 : X(m * 60) - tw / 2, y - 6, 10, Ui.Text3, FontKind.Mono);
         }
+        // departure order per runway: who goes next and when the take-off becomes possible
+        if (depQ.Count > 0)
+        {
+            y += 12;
+            Ui.HLine(card.X + 8, card.X + w - 8, y - 4);
+            Ui.Caption("Abflugfolge", card.X + 10, y + 2);
+            y += 20;
+            foreach (var (e, q) in depQ)
+            {
+                Ui.Text(e.Ident, card.X + 10, y + 3, 15, Ui.Good, FontKind.Display);
+                float cx = tx0;
+                if (q.Count == 0) Ui.Text("–", cx, y + 5, 11, Ui.Text3);
+                foreach (var (a, at, why) in q)
+                {
+                    string time = at < 1 ? "jetzt" : $"{(int)at / 60}:{(int)at % 60:00}";
+                    var col = a == _sel ? Ui.Yellow : at < 1 ? Ui.Good : Ui.Warn;
+                    float cw1 = Ui.Measure(a.Callsign, 11, FontKind.MonoBold).X, cw2 = Ui.Measure(time, 10, FontKind.Mono).X;
+                    var chip = new Rectangle(cx, y + 2, cw1 + cw2 + 16, 20);
+                    if (chip.X + chip.Width > card.X + w - 8) { Ui.Text("…", cx, y + 4, 12, Ui.Text3); break; }
+                    Ui.Round(chip, 4, Ui.Alpha(col, a.TakeoffClr ? 0.28f : 0.12f));
+                    if (a.TakeoffClr || a.LineUpClr) Ui.RoundLines(chip, 4, 1, Ui.Alpha(col, 0.7f));
+                    Ui.Text(a.Callsign, chip.X + 5, chip.Y + 3, 11, col, FontKind.MonoBold);
+                    Ui.Text(time, chip.X + cw1 + 11, chip.Y + 4, 10, Ui.Alpha(col, 0.85f), FontKind.Mono);
+                    string tipWhy = a.TakeoffClr ? "Startfreigabe erteilt" : at < 1 ? "Start jetzt möglich" : $"frühestens in {time} – {why}";
+                    _seqHits.Add((chip, a));
+                    if (Ui.MouseIn(chip)) Ui.Tip($"{a.Callsign} · {a.Type.Icao}/{a.Type.WakeLetter} · {tipWhy}");
+                    cx += chip.Width + 4;
+                }
+                y += 26;
+            }
+        }
         var mouse = Raylib.GetMousePosition();
         foreach (var (r, a) in _seqHits)
             if (Raylib.CheckCollisionPointRec(mouse, r))
             {
-                Ui.Tip($"{a.Callsign} · {a.Type.Icao}/{a.Type.WakeLetter} · {_sim.EtaSeconds(a):0} s bis zur Schwelle · {(a.LandClr ? "Landefreigabe erteilt" : "ohne Landefreigabe")}");
+                if (a.Phase == Phase.Final) Ui.Tip($"{a.Callsign} · {a.Type.Icao}/{a.Type.WakeLetter} · {_sim.EtaSeconds(a):0} s bis zur Schwelle · {(a.LandClr ? "Landefreigabe erteilt" : "ohne Landefreigabe")}");
                 if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { Ui.ClickConsumed = true; _sel = a; _previewAt = 0; }
                 break;
             }
@@ -1012,6 +1045,11 @@ public sealed class TowerScreen
         if (a.Stand != null) route += $"   Stand {a.Stand.Ref}";
         Ui.Text(Ui.Fit(route, sr.Width - 24, 12, FontKind.Mono), x, sr.Y + 25, 12, Ui.Text3, FontKind.Mono);
         string st = _sim.StatusOf(a);
+        if (!a.IsArrival && !a.TakeoffClr && (a.Request == Req.Departure || a.Phase == Phase.LinedUp))
+        {
+            var (ow, owhy) = _sim.TakeoffOutlook(a);
+            st += ow < 1 ? " · Start jetzt möglich" : $" · frei in {(int)ow / 60}:{(int)ow % 60:00} ({owhy})";
+        }
         Ui.Text(Ui.Fit(st, sr.Width - 24, 14, req ? FontKind.Semi : FontKind.Sans), x, sr.Y + 40, 14, req ? Ui.Warn : Ui.Text1, req ? FontKind.Semi : FontKind.Sans);
         if (hov && Raylib.IsMouseButtonPressed(MouseButton.Left))
         {
