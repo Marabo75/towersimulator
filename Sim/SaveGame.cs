@@ -35,6 +35,7 @@ public sealed class SaveGame
     public Dictionary<int, int> StandOccupant = new();          // stand index -> aircraft id
     public List<float[]> Splits = new();                        // runtime edge splits: [edge, x, y]
     public ShiftStats Stats = new();
+    public bool EventsEnabled; public double NextEvent = -1;
 
     public sealed class WxDto
     {
@@ -71,6 +72,7 @@ public sealed class SaveGame
         public bool Reminded, Handed, Collided, Aborting; public double TurnaroundAt, SpawnTime, LinedUpAt; public int VoiceSeed; public float RollStartAlong;
         public int Blocker = -1, FlowWaitFor = -1, GiveWayFor = -1; public double BlockedSince; public bool BlockReported;
         public double LastReroute, LastExitCheck; public bool Returning; public int AutoReroutes; public float GiveWayS; public double GiveWaySince;
+        public Emergency Emergency; public bool EmergencyStopped; public double StopUntil;
     }
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = false };
@@ -119,7 +121,7 @@ public sealed partial class Simulation
             NextArr = _nextArr, NextDep = _nextDep, NextId = _nextId, UsedCallsigns = _usedCallsigns.ToList(),
             Wx = new SaveGame.WxDto { Dir = Wx.Dir, Spd = Wx.Spd, Gust = Wx.Gust, Qnh = Wx.Qnh, Variable = Wx.Variable, Live = Wx.Live, Visibility = Wx.Visibility, Raw = Wx.Raw, TempC = Wx.TempC },
         };
-        g.Stats = Stats;
+        g.Stats = Stats; g.EventsEnabled = EventsEnabled; g.NextEvent = _nextEvent;
         foreach (var (ei, p) in L.Splits) g.Splits.Add(new[] { ei, p.X, p.Y });
         foreach (var e in L.AllEnds) g.RunwayUse[e.Ident] = e.Use;
         foreach (var (r, v) in _lastTakeoff) g.LastTakeoff[r.Name] = new[] { v.t, (double)(int)v.w };
@@ -157,6 +159,7 @@ public sealed partial class Simulation
             VoiceSeed = a.VoiceSeed, RollStartAlong = a.RollStartAlong, Blocker = a.Blocker?.Id ?? -1, FlowWaitFor = a.FlowWaitFor?.Id ?? -1, GiveWayFor = a.GiveWayFor?.Id ?? -1,
             BlockedSince = a.BlockedSince, BlockReported = a.BlockReported, LastReroute = a.LastReroute, LastExitCheck = a.LastExitCheck, Returning = a.Returning,
             AutoReroutes = a.AutoReroutes, GiveWayS = a.GiveWayS, GiveWaySince = a.GiveWaySince,
+            Emergency = a.Emergency, EmergencyStopped = a.EmergencyStopped, StopUntil = a.StopUntil,
         };
         if (a.Exit != null)
             foreach (var r in L.Runways)
@@ -179,7 +182,7 @@ public sealed partial class Simulation
         T = g.T; StartUtc = g.StartUtc; Score = g.Score; Landings = g.Landings; Departures = g.Departures; GoArounds = g.GoArounds; Incidents = g.Incidents;
         Station = g.Station; DepFreq = g.DepFreq; AppFreq = g.AppFreq; Atis = g.Atis; ArrPerHour = g.ArrPerHour; DepPerHour = g.DepPerHour;
         _nextArr = g.NextArr; _nextDep = g.NextDep; _nextId = g.NextId;
-        Stats = g.Stats ?? new ShiftStats();
+        Stats = g.Stats ?? new ShiftStats(); EventsEnabled = g.EventsEnabled; _nextEvent = g.NextEvent;
         foreach (var c in g.UsedCallsigns) _usedCallsigns.Add(c);
         foreach (var e in L.AllEnds) e.Use = g.RunwayUse.GetValueOrDefault(e.Ident, RunwayUse.Off);
         foreach (var (name, v) in g.LastTakeoff)
@@ -216,6 +219,7 @@ public sealed partial class Simulation
                 Reminded = d.Reminded, Handed = d.Handed, Collided = d.Collided, Aborting = d.Aborting, TurnaroundAt = d.TurnaroundAt, SpawnTime = d.SpawnTime, LinedUpAt = d.LinedUpAt,
                 VoiceSeed = d.VoiceSeed, RollStartAlong = d.RollStartAlong, BlockedSince = d.BlockedSince, BlockReported = d.BlockReported,
                 LastReroute = d.LastReroute, LastExitCheck = d.LastExitCheck, Returning = d.Returning, AutoReroutes = d.AutoReroutes, GiveWayS = d.GiveWayS, GiveWaySince = d.GiveWaySince,
+                Emergency = d.Emergency, EmergencyStopped = d.EmergencyStopped, StopUntil = d.StopUntil,
             };
             if (d.ExitIdx >= 0 && L.Runways.FirstOrDefault(r => r.Name == d.ExitRwy) is { } er && d.ExitIdx < er.Exits.Count) a.Exit = er.Exits[d.ExitIdx];
             byId[a.Id] = a;
@@ -228,7 +232,8 @@ public sealed partial class Simulation
             a.GiveWayFor = byId.GetValueOrDefault(d.GiveWayFor);
         }
         var reentry = g.Reentry.Select(x => (int)x[1]).ToHashSet();
-        foreach (var a in byId.Values.Where(a => !reentry.Contains(a.Id)).OrderBy(a => a.Id)) Traffic.Add(a);
+        // keep the saved order (go-arounds re-enter Traffic later than their id suggests)
+        foreach (var d in g.Aircraft) if (!reentry.Contains(d.Id) && byId.TryGetValue(d.Id, out var a)) Traffic.Add(a);
         foreach (var x in g.Reentry) if (byId.TryGetValue((int)x[1], out var a)) _reentry.Add((x[0], a));
         foreach (var (si, id) in g.StandOccupant) if (si < L.Stands.Count) L.Stands[si].Occupant = byId.GetValueOrDefault(id);
         RadioMsg Msg(SaveGame.MsgDto m) => new() { Time = m.Time, From = m.From, Text = m.Text, Speech = m.Speech, Kind = m.Kind, Ac = byId.GetValueOrDefault(m.Ac), Voice = m.Voice };

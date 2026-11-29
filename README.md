@@ -96,6 +96,12 @@ Abstand); darunter die **Abflugfolge** je Startbahn mit der Zeit, ab der der Sta
 Staffelung, Wirbelschleppe, Landung, kreuzender Anflug …). Klick wählt aus. An Pistenhaltepunkten leuchten **Stopbars** rot vor wartenden Flugzeugen und grün,
 sobald die Freigabe erteilt ist.
 
+**Notfälle** (auf der Weltkarte abschaltbar): Etwa alle 30–60 Minuten meldet ein Anflug einen Notfall. Bei **PAN PAN**
+(medizinisch) will er Vorrang bei der Landung. Bei **MAYDAY** (Triebwerksausfall) bleibt er nach der Landung auf der
+Piste stehen, bis die Feuerwehr fertig ist – die Piste ist dann einige Minuten gesperrt (Pistenstatus „GESPERRT“,
+Alarmkarte mit Restzeit), nachfolgende Anflüge müssen umgeplant werden oder durchstarten. Sicher abgewickelte Notfälle
+bringen 30 Bonuspunkte, ein Durchstarten des Notfalls kostet 30.
+
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
 die Schicht beendet. Der Bericht wird mit dem Spielstand gesichert.

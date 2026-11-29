@@ -34,6 +34,7 @@ public sealed class TowerScreen
 
     public void DebugSpeed(float s) => _speed = s;
     public void DebugMenu() { _confirmExit = true; _confirmJustOpened = true; }
+    public void DebugFocusOn(string cs, float scale) { var a = _sim.Traffic.FirstOrDefault(x => x.Callsign == cs); if (a != null) { _cam = a.Pos; _scale = scale; _sel = a; } }
 
     public void DebugFocus(float scale, bool select)
     {
@@ -518,9 +519,32 @@ public sealed class TowerScreen
         }
     }
 
+    /// <summary>Fire engines around a MAYDAY aircraft standing on the runway, blue lights flashing.</summary>
+    void DrawFireServices()
+    {
+        bool blink = (int)(Raylib.GetTime() * 4) % 2 == 0;
+        foreach (var a in _sim.Traffic)
+        {
+            if (!a.EmergencyStopped || a.StopUntil <= _sim.T) continue;
+            var f = Geo.HeadingVec(a.Heading); var rt = new Vector2(f.Y, -f.X);
+            float rr = a.Type.Radius * 1.15f + 6;
+            int i = 0;
+            foreach (float ang in new[] { 35f, 145f, 215f, 325f })
+            {
+                float rad = ang * MathF.PI / 180;
+                var p = a.Pos + (f * MathF.Cos(rad) + rt * MathF.Sin(rad)) * rr;
+                var dir = Vector2.Normalize(a.Pos - p);
+                Quad(p, dir, 11, 4.5f, new Color(200, 30, 30, 255));
+                var light = W2S(p + dir * 3);
+                Raylib.DrawCircleV(light, MathF.Max(2, 1.2f * _scale), (blink ^ (i++ % 2 == 0)) ? new Color(90, 160, 255, 255) : new Color(40, 60, 120, 200));
+            }
+        }
+    }
+
     void DrawTraffic()
     {
         DrawStopbars();
+        DrawFireServices();
         float pulse = Ui.Pulse(1.4f);
         // parked first, then ground, then airborne
         foreach (var a in _sim.Traffic.OrderBy(a => a.Phase == Phase.Parked ? 0 : a.IsGround ? 1 : 2))
@@ -576,6 +600,11 @@ public sealed class TowerScreen
             Ui.Text(l1, box.X + 7, box.Y + 2, 13, col, FontKind.MonoBold);
             Ui.Text(l2, box.X + 7, box.Y + 16, 11, Ui.Text2, FontKind.Mono);
             if (req) Raylib.DrawCircleV(new Vector2(box.X + 7 + w1 + 8, box.Y + 9), 3.5f, Ui.Alpha(Ui.Warn, 0.5f + 0.5f * pulse));
+            if (a.Emergency != Emergency.None)
+            {
+                string em = a.Emergency == Emergency.Mayday ? "MAYDAY" : "PAN";
+                Ui.Badge(em, box.X, box.Y - 18, Color.White, Ui.Alpha(Ui.Bad, 0.6f + 0.4f * pulse), 10, 16, FontKind.MonoBold);
+            }
         }
         if (_hover != null && _hover != _sel && !Ui.MouseBlocked)
             Ui.Tip($"{_hover.Callsign} · {_hover.Type.Name} · {_sim.StatusOf(_hover)}");
@@ -788,6 +817,14 @@ public sealed class TowerScreen
     List<Alert> CollectAlerts()
     {
         var list = new List<Alert>();
+        // emergencies first: one inbound, and runways closed for the fire services
+        foreach (var a in _sim.Traffic.Where(a => a.Emergency != Emergency.None && a.Phase == Phase.Final))
+            list.Add(new Alert(a, $"{(a.Emergency == Emergency.Mayday ? "MAYDAY" : "PAN PAN")} {a.Callsign} im Anflug {a.Rwy?.Ident}",
+                a.Emergency == Emergency.Mayday ? $"{a.Dist / Geo.Nm:0.0} NM – Triebwerksausfall, bleibt nach der Landung stehen{(a.LandClr ? "" : " · Landefreigabe fehlt")}"
+                                                : $"{a.Dist / Geo.Nm:0.0} NM – medizinischer Notfall, Vorrang{(a.LandClr ? "" : " · Landefreigabe fehlt")}", true, -100 + a.Dist / Geo.Nm));
+        foreach (var rw in L.Runways)
+            if (_sim.RunwayClosedBy(rw) is var (ea, left))
+                list.Add(new Alert(ea, $"Piste {rw.Name} gesperrt – Feuerwehr bei {ea.Callsign}", $"noch etwa {(int)left / 60}:{(int)left % 60:00} – Anflüge umplanen oder durchstarten lassen", true, -90));
         foreach (var a in _sim.Traffic)
         {
             if (a.Phase == Phase.Final && a.Rwy != null)
@@ -1033,6 +1070,13 @@ public sealed class TowerScreen
             Ui.Text(a.Rwy.Ident, rb.X + 6, rb.Y + 2, 14, side, FontKind.Display);
             rx = rb.X - 6;
         }
+        if (a.Emergency != Emergency.None)
+        {
+            string em = a.Emergency == Emergency.Mayday ? "MAYDAY" : "PAN";
+            float ew = Ui.Measure(em, 10, FontKind.MonoBold).X + 12;
+            Ui.Badge(em, rx - ew, sr.Y + 7, Color.White, Ui.Alpha(Ui.Bad, 0.55f + 0.45f * pulse), 10, 18, FontKind.MonoBold);
+            rx -= ew + 6;
+        }
         if (req)
         {
             double wait = _sim.T - a.RequestTime;
@@ -1231,7 +1275,8 @@ public sealed class TowerScreen
         var occ = _sim.RunwayBlocker(e.Rwy, null);
         var asg = occ == null ? _sim.RunwayAssigned(e.Rwy, null!) : null;
         string left; Color c;
-        if (occ != null) { left = $"BELEGT  {occ.Callsign}"; c = Ui.Bad; }
+        if (_sim.RunwayClosedBy(e.Rwy) is var (fa, _)) { left = $"GESPERRT  Feuerwehr {fa.Callsign}"; c = Ui.Bad; occ = fa; }
+        else if (occ != null) { left = $"BELEGT  {occ.Callsign}"; c = Ui.Bad; }
         else if (asg != null) { left = $"FREIGABE  {asg.Callsign}"; c = Ui.Warn; }
         else { left = "FREI"; c = Ui.Good; }
         Ui.Round(r, 5, Ui.Alpha(c, 0.10f));

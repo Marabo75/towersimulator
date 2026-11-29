@@ -441,6 +441,7 @@ public sealed partial class Simulation
         ac.Phase = Phase.GoAround;
         ac.LandClr = false;
         ac.ClearRequest();
+        if (ac.Emergency != Emergency.None) Penalty(30, $"Notfall {ac.Callsign} musste durchstarten", ac, "Notfall durchgestartet");
         GoArounds++;
         Pilot(ac, $"Going around ({reason}), {ac.Callsign}", $"Going around, {ac.Spoken}", 0.5);
         Sys($"{ac.Callsign} startet durch.", MsgKind.Warning);
@@ -608,11 +609,13 @@ public sealed partial class Simulation
     {
         ReconsiderExit(ac);
         UpdateGround(ac, dt);
+        UpdateEmergencyRollout(ac);
         if (!ac.Vacated && !ac.Rwy!.Rwy.InZone(ac.Pos, ac.Rwy.Rwy.HoldDist + 5, 60))
         {
             ac.Vacated = true;
             Landings++;
             Bonus(10, "Landung");
+            if (ac.Emergency != Emergency.None) Bonus(30, "Notfall sicher abgewickelt");
             string via = ac.Exit?.Name is { Length: > 0 } n ? n : "";
             if (ac.TaxiInClr)
             {
@@ -759,7 +762,7 @@ public sealed partial class Simulation
             break;
         }
         float vmax = 99;
-        if (ac.HoldPos) vmax = 0;
+        if (ac.HoldPos || ac.StopUntil > T) vmax = 0;
         float look = ac.Speed * ac.Speed / (2 * decel) + 35 + ac.Type.LengthM * 0.5f;
         float tstop = TrafficStop(ac, MathF.Min(look, 260));
         if (tstop < float.MaxValue) stopS = MathF.Min(stopS, ac.S + tstop);
@@ -886,6 +889,7 @@ public sealed partial class Simulation
                 if (ac.Stand != null) { ac.Heading = ac.Stand.Heading; ac.Pos = ac.Stand.P; ac.Stand.Occupant = ac; }
                 ac.TurnaroundAt = T + 60 * (ac.Type.Wake >= Wake.H ? Rng.Next(15, 30) : Rng.Next(6, 16));
                 Bonus(5, "Am Stand");
+                ac.Emergency = Emergency.None; ac.EmergencyStopped = false; ac.StopUntil = 0;   // handled; the turnaround flies normally
                 ac.ClearRequest();
                 break;
             case Phase.Vacated:

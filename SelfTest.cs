@@ -62,6 +62,7 @@ public static class SelfTest
         { wx.Dir = wdir; wx.Spd = wspd; }
         using var voice = new VoiceOutput();
         var sim = new Simulation(L, db, wx, Density.High, voice, seed);
+        sim.EventsEnabled = args.Contains("--events");   // off by default so matrices stay comparable
         Console.WriteLine($"Wind {wx.Dir}/{wx.Spd}; active: {string.Join(",", L.AllEnds.Where(e => e.Use != RunwayUse.Off).Select(e => e.Ident + ":" + e.Use))}");
         Console.WriteLine($"Initial traffic {sim.Traffic.Count}");
 

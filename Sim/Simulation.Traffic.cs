@@ -190,6 +190,7 @@ public sealed partial class Simulation
         if (ac.Stand == null) AssignArrivalStand(ac);
         Traffic.Add(ac);
         _usedCallsigns.Add(ac.Callsign);
+        MaybeEmergency(ac);
         Pilot(ac, $"{Station}, {ac.Callsign}, ILS {end.Ident}, {dist / Geo.Nm:0} miles",
             $"{Station}, {ac.Spoken}, established I L S {end.Spoken}, {Phrase.SpellNumber((int)MathF.Round(dist / Geo.Nm))} miles", 0.5);
         ac.Ask(Req.Landing, T);
