@@ -801,8 +801,8 @@ public sealed class TowerScreen
         else Ui.Text("Keine TTS-Stimme", x, footY + 9, 12, Ui.Text3);
         if (Ui.Button(new Rectangle(x + w / 2 + 4, footY, w / 2 - 4, 32), "Schicht beenden", size: 13, key: "Esc")) { _confirmExit = true; _confirmJustOpened = true; }
 
-        var ends = L.AllEnds.Where(e => e.Usable).Take(10).ToList();
-        float rwyTop = footY - 16 - 40 - ends.Count * 32;
+        var ends = L.AllEnds.Where(e => e.Usable).OrderBy(e => e.Use == RunwayUse.Off ? 1 : 0).ThenBy(e => e.Use == RunwayUse.Off ? -_sim.Wx.Headwind(e.Heading) : 0).ThenBy(e => e.Ident).ToList();
+        float rwyTop = footY - 16 - 40 - ends.Sum(e => RunwayRowH(e)) - (ends.Any(e => e.Use == RunwayUse.Off) ? 18 : 0);
         rwyTop = MathF.Max(rwyTop, r.Y + r.Height * 0.45f);
         DrawRunwayTable(new Rectangle(r.X, rwyTop, r.Width, footY - 8 - rwyTop), ends);
 
@@ -912,26 +912,74 @@ public sealed class TowerScreen
         Ui.Caption("Pistenbetrieb", x, y + 5);
         if (Ui.Button(new Rectangle(x + w - 96, y, 96, 22), "nach Wind", size: 12, tip: "Pisten nach aktuellem Wind neu einteilen")) _sim.ConfigureRunwaysForWind();
         y += 32;
+        bool inactiveHeader = false;
         foreach (var e in ends)
         {
-            if (y + 28 > r.Y + r.Height) break;
-            float hw = _sim.Wx.Headwind(e.Heading), xw = _sim.Wx.Crosswind(e.Heading);
             bool on = e.Use != RunwayUse.Off;
-            Ui.Text(e.Ident, x, y + 3, 17, on ? Ui.Text1 : Ui.Text2, FontKind.Display);
-            // wind components: head/tail and cross
-            float wx = x + 46;
+            if (!on && !inactiveHeader)
+            {
+                inactiveHeader = true;
+                if (y + 18 + RunwayRowH(e) > r.Y + r.Height) break;
+                Ui.Caption("Inaktiv", x, y + 2);
+                y += 18;
+            }
+            if (y + RunwayRowH(e) - 4 > r.Y + r.Height) break;
+            float hw = _sim.Wx.Headwind(e.Heading), xw = _sim.Wx.Crosswind(e.Heading);
             bool tail = hw < -0.5f;
-            Ui.Text($"{(tail ? "Rückenwind" : "Gegenwind")} {MathF.Abs(hw):0} kt", wx, y - 1, 12, tail ? Ui.Warn : Ui.Good, FontKind.Semi);
-            Ui.Text($"Seitenwind {MathF.Abs(xw):0} kt", wx, y + 13, 11, MathF.Abs(xw) > 20 ? Ui.Warn : Ui.Text2);
+            float wx = x + 46;
+            float segH = on ? 22 : 20;
+            if (on)
+            {
+                Ui.Text(e.Ident, x, y + 3, 17, Ui.Text1, FontKind.Display);
+                Ui.Text($"{(tail ? "Rückenwind" : "Gegenwind")} {MathF.Abs(hw):0} kt", wx, y - 1, 12, tail ? Ui.Warn : Ui.Good, FontKind.Semi);
+                Ui.Text($"Seitenwind {MathF.Abs(xw):0} kt", wx, y + 13, 11, MathF.Abs(xw) > 20 ? Ui.Warn : Ui.Text2);
+            }
+            else
+            {
+                Ui.Text(e.Ident, x, y + 2, 15, Ui.Text2, FontKind.Display);
+                Ui.Text($"{(tail ? "Rücken" : "Gegen")} {MathF.Abs(hw):0} · Seite {MathF.Abs(xw):0} kt", wx, y + 4, 11, tail && hw < -5 ? Ui.Warn : Ui.Text3);
+            }
             bool arr = e.Arr, dep = e.Dep;
-            var seg = new Rectangle(x + w - 118, y, 118, 26);
+            var seg = new Rectangle(x + w - 118, y, 118, segH + 4);
             Ui.Round(seg, 6, new Color(0, 0, 0, 80));
-            if (Ui.Segment(new Rectangle(seg.X + 2, y + 2, 56, 22), "ARR", arr, Ui.Accent, 11, $"Landungen auf {e.Ident}"))
+            if (Ui.Segment(new Rectangle(seg.X + 2, y + 2, 56, segH), "ARR", arr, Ui.Accent, 11, $"Landungen auf {e.Ident}"))
                 e.Use = (!arr, dep) switch { (true, true) => RunwayUse.Both, (true, false) => RunwayUse.Arr, (false, true) => RunwayUse.Dep, _ => RunwayUse.Off };
-            if (Ui.Segment(new Rectangle(seg.X + 60, y + 2, 56, 22), "DEP", dep, Ui.Good, 11, $"Starts von {e.Ident}"))
+            if (Ui.Segment(new Rectangle(seg.X + 60, y + 2, 56, segH), "DEP", dep, Ui.Good, 11, $"Starts von {e.Ident}"))
                 e.Use = (arr, !dep) switch { (true, true) => RunwayUse.Both, (true, false) => RunwayUse.Arr, (false, true) => RunwayUse.Dep, _ => RunwayUse.Off };
-            y += 32;
+            if (on) DrawRunwayStatus(e, new Rectangle(x - 4, y + 30, w + 8, 20));
+            y += RunwayRowH(e);
         }
+    }
+
+    static float RunwayRowH(RunwayEnd e) => e.Use != RunwayUse.Off ? 58 : 28;
+
+
+    /// <summary>One-line runway status: who occupies or holds a clearance for it, next landing, time since the last take-off.</summary>
+    void DrawRunwayStatus(RunwayEnd e, Rectangle r)
+    {
+        var occ = _sim.RunwayBlocker(e.Rwy, null);
+        var asg = occ == null ? _sim.RunwayAssigned(e.Rwy, null!) : null;
+        string left; Color c;
+        if (occ != null) { left = $"BELEGT  {occ.Callsign}"; c = Ui.Bad; }
+        else if (asg != null) { left = $"FREIGABE  {asg.Callsign}"; c = Ui.Warn; }
+        else { left = "FREI"; c = Ui.Good; }
+        Ui.Round(r, 5, Ui.Alpha(c, 0.10f));
+        Raylib.DrawCircleV(new Vector2(r.X + 10, r.Y + r.Height / 2), 3.5f, c);
+        Ui.Text(left, r.X + 19, r.Y + 3, 12, c, FontKind.MonoBold);
+        bool hov = Ui.MouseIn(r) && (occ ?? asg) != null;
+        if (hov && Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { _sel = occ ?? asg; _previewAt = 0; Ui.ClickConsumed = true; }
+        if (hov) Ui.Tip($"{(occ ?? asg)!.Callsign}: {_sim.StatusOf((occ ?? asg)!)} – Klick wählt aus");
+        // right: next landing countdown (arrival runways) or time since the last departure (departure runways)
+        string right = "";
+        Color rc = Ui.Text2;
+        if (e.Arr && _sim.NextArrival(e) is var (na, eta))
+        {
+            right = $"Ldg {na.Callsign} {(int)eta / 60}:{(int)eta % 60:00}";
+            rc = eta < 60 ? Ui.Warn : Ui.Accent;
+        }
+        else if (e.Dep && _sim.SinceTakeoff(e.Rwy) is double since && since < 600)
+            right = $"Start vor {(int)since / 60}:{(int)since % 60:00}";
+        if (right.Length > 0) Ui.TextRight(right, r.X + r.Width - 8, r.Y + 3, 12, rc, FontKind.Mono);
     }
 
     void DrawRadio(Rectangle r)

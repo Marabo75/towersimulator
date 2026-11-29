@@ -310,7 +310,23 @@ public sealed partial class Simulation
         if (ac.Dist <= -ac.TdDist) Touchdown(ac);
     }
 
-    public Aircraft? RunwayBlocker(Runway r, Aircraft except)
+    /// <summary>Next arrival on final for this runway end and its seconds to the threshold (for the runway status display).</summary>
+    public (Aircraft ac, float eta)? NextArrival(RunwayEnd e)
+    {
+        (Aircraft, float)? best = null;
+        foreach (var o in Traffic)
+        {
+            if (o.Phase != Phase.Final || o.Rwy != e) continue;
+            float t = TimeToThreshold(o.Type, MathF.Max(0, o.Dist), e);
+            if (best == null || t < best.Value.Item2) best = (o, t);
+        }
+        return best;
+    }
+
+    /// <summary>Seconds since the last take-off from this runway, or null if there was none yet.</summary>
+    public double? SinceTakeoff(Runway r) => _lastTakeoff.TryGetValue(r, out var l) ? T - l.t : null;
+
+    public Aircraft? RunwayBlocker(Runway r, Aircraft? except)
     {
         foreach (var o in Traffic)
         {
