@@ -626,6 +626,7 @@ public sealed partial class TowerScreen
     {
         DrawStopbars();
         DrawInspections();
+        DrawGroundVehicles();
         DrawFireServices();
         float pulse = Ui.Pulse(1.4f);
         // parked first, then ground, then airborne

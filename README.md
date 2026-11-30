@@ -170,6 +170,11 @@ Lauflicht vor den Landebahnen, grüne Rollweg-Mittellinien, Lichtschein der Vorf
 Flugzeuge zeigen Positionslichter, Beacon und Strobes; im Anflug, beim Start und beim Rollen leuchten die Scheinwerfer
 voraus. Schilder und Pistenkennungen bleiben gut lesbar.
 
+**Vorfeld:** Beim Zurückschieben hängt ein Schlepper mit Schleppstange am Bugrad und fährt danach zur Seite weg. An
+geparkten Flugzeugen fahren nach dem Andocken die Abfertigungsfahrzeuge vor – Bodenstromaggregat, Tankwagen unter dem
+Flügel, Gepäckband, Gepäckschlepper mit Wagen und bei größeren Maschinen der Cateringwagen – und verschwinden wieder,
+bevor der Abflug Pushback anfragt. Nachts mit orangen Rundumleuchten (nur in der Nahansicht).
+
 **Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
 wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
 Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf
