@@ -19,6 +19,7 @@ public sealed class WorldMapScreen
     public bool Events = true;          // emergencies during the shift
     public bool WeatherChanges = true;  // wind shifts and fronts during the shift
     public bool LiveTraffic;           // real inbound traffic from live ADS-B data
+    public bool DailyPattern;          // traffic follows the local time, night curfews
 
     public AirportInfo? StartRequested;
     public string? LoadRequested;        // path of a saved shift to load
@@ -33,7 +34,7 @@ public sealed class WorldMapScreen
         _zoom = 6;
         if (s != null)
         {
-            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges; LiveTraffic = s.LiveTraffic;
+            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges; LiveTraffic = s.LiveTraffic; DailyPattern = s.DailyPattern;
             if (!float.IsNaN(s.MapY)) { _center = new Vector2(s.MapLon, s.MapY); _zoom = Math.Clamp(s.MapZoom, 2.2f, 4000f); }
             _selected = db.Airports.FirstOrDefault(a => a.Code == s.LastAirport);
         }
@@ -43,7 +44,7 @@ public sealed class WorldMapScreen
     /// <summary>Writes the map view and choices back into the settings.</summary>
     public void Store(Settings s)
     {
-        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events; s.WeatherChanges = WeatherChanges; s.LiveTraffic = LiveTraffic;
+        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events; s.WeatherChanges = WeatherChanges; s.LiveTraffic = LiveTraffic; s.DailyPattern = DailyPattern;
         s.MapLon = _center.X; s.MapY = _center.Y; s.MapZoom = _zoom;
         s.LastAirport = _selected?.Code ?? "";
     }
@@ -84,7 +85,7 @@ public sealed class WorldMapScreen
         var mouse = Raylib.GetMousePosition();
         Ui.MouseBlocked = false; Ui.ClickConsumed = false;
         var searchRect = new Rectangle(20, 20, 420, 44 + (_results.Count > 0 ? _results.Count * 34 + 10 : 0));
-        var infoRect = new Rectangle(W - 444, 20, 424, 604);
+        var infoRect = new Rectangle(W - 444, 20, 424, 640);
         if (Raylib.GetTime() - _savesAt > 3) { _saves = SaveGame.List(); _savesAt = Raylib.GetTime(); }
         var savesRect = new Rectangle(20, searchRect.Y + searchRect.Height + 12, 420, _saves.Count == 0 || _results.Count > 0 ? 0 : 44 + Math.Min(6, _saves.Count) * 52);
         bool updVisible = Updater.Status is Updater.State.Available or Updater.State.Downloading or Updater.State.Ready or Updater.State.Failed;
@@ -433,6 +434,8 @@ public sealed class WorldMapScreen
         y += 34;
         if (Ui.Segment(new Rectangle(x, y, ow, 28), "Notfälle", Events, Ui.Bad, 12, "Gelegentliche PAN-PAN- und MAYDAY-Notfälle im Anflug")) Events = !Events;
         if (cached && Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Neu laden", ForceReload, Ui.Warn, 12, "Flughafen-Layout erneut aus OpenStreetMap laden")) ForceReload = !ForceReload;
+        y += 34;
+        if (Ui.Segment(new Rectangle(x, y, ow, 28), "Tagesgang", DailyPattern, Ui.Accent, 12, "Simulierter Verkehr folgt der Ortszeit: nachts ruhig, Spitzen morgens und abends, Nachtflugverbote (z. B. Frankfurt 23–5 Uhr)")) DailyPattern = !DailyPattern;
         if (Ui.Button(new Rectangle(x, r.Y + r.Height - 62, w, 44), "Tower übernehmen", primary: true, size: 17, key: "Enter"))
             StartRequested = a;
     }

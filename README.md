@@ -175,6 +175,12 @@ geparkten Flugzeugen fahren nach dem Andocken die Abfertigungsfahrzeuge vor – 
 Flügel, Gepäckband, Gepäckschlepper mit Wagen und bei größeren Maschinen der Cateringwagen – und verschwinden wieder,
 bevor der Abflug Pushback anfragt. Nachts mit orangen Rundumleuchten (nur in der Nahansicht).
 
+**Tagesgang** (Option auf der Weltkarte, standardmäßig aus): Der simulierte Verkehr folgt der Ortszeit am Flughafen –
+nachts ruhig, Spitzen am Morgen, mittags und am frühen Abend. Flughäfen mit Nachtflugverbot haben dann keinen Verkehr
+(Frankfurt 23–5 Uhr, Zürich und Stuttgart 23:30–6 Uhr, Paris-Orly, Genf) oder nur vereinzelte Flüge (Heathrow,
+Düsseldorf, Hamburg, München, Amsterdam). Die Kopfzeile zeigt die Ortszeit, während der Nachtruhe orange. Echtverkehr
+folgt ohnehin der Realität.
+
 **Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
 wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
 Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf
@@ -209,7 +215,7 @@ dotnet run -- --selftest EDDF none 120
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
 Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
-`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen, `--birdstrike 10` / `--debris 10` lösen nach 10 Minuten einen Vogelschlag / eine Fremdkörpermeldung aus.
+`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen, `--birdstrike 10` / `--debris 10` lösen nach 10 Minuten einen Vogelschlag / eine Fremdkörpermeldung aus, `--daily --starthour 20` testet den Tagesgang ab 20 Uhr Ortszeit.
 
 ## Projektstruktur
 

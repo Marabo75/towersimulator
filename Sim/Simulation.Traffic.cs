@@ -139,9 +139,15 @@ public sealed partial class Simulation
         }
         LiveTick();
         if (T >= _nextArr)
-            _nextArr = LiveActive ? T + 30 : TrySpawnArrival(null) ? T + NextInterval(ArrPerHour) : T + 15;   // live arrivals replace the generator
+        {
+            float tf = TrafficFactor();   // daily pattern / curfew (1 without the option)
+            _nextArr = LiveActive ? T + 30 : tf <= 0 ? T + 60 : TrySpawnArrival(null) ? T + NextIntervalNow(ArrPerHour, tf) : T + 15;   // live arrivals replace the generator
+        }
         if (T >= _nextDep)
-            _nextDep = TrySpawnDeparture() ? T + NextInterval(DepPerHour) : T + 20;
+        {
+            float tf = TrafficFactor();
+            _nextDep = tf <= 0 ? T + 60 : TrySpawnDeparture() ? T + NextIntervalNow(DepPerHour, tf) : T + 20;
+        }
         if (L.Stands.Count(s => s.Occupant == null) < 3)
         {
             var old = Traffic.Where(a => a.Phase == Phase.Parked).OrderBy(a => a.TurnaroundAt).FirstOrDefault();

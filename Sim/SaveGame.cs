@@ -38,6 +38,7 @@ public sealed class SaveGame
     public bool EventsEnabled; public double NextEvent = -1;
     public bool WeatherChanges; public float[] Wind = Array.Empty<float>(); public double NextTrend; public bool Front; public string WindTrend = ""; public int RunwayChanges; public float[] Sky = Array.Empty<float>();
     public List<CheckDto> Checks = new(); public double NextRwyEvent = -1; public int ArmedEvent;
+    public bool DailyPattern;
     public sealed class CheckDto { public string Rwy = "", Reason = ""; public double RequestedAt; public bool Active; public float Along, X, Y; }
 
     public sealed class WxDto
@@ -128,6 +129,7 @@ public sealed partial class Simulation
         g.Stats = Stats; g.EventsEnabled = EventsEnabled; g.NextEvent = _nextEvent;
         g.WeatherChanges = WeatherChanges; g.NextTrend = _nextTrend; g.Front = _front; g.WindTrend = WindTrend; g.RunwayChanges = RunwayChanges;
         g.NextRwyEvent = _nextRwyEvent; g.ArmedEvent = _armedEvent;
+        g.DailyPattern = DailyPattern;
         foreach (var c in Checks) g.Checks.Add(new SaveGame.CheckDto { Rwy = c.Rwy.Name, Reason = c.Reason, RequestedAt = c.RequestedAt, Active = c.Active, Along = c.Along, X = c.Vehicle.Pos.X, Y = c.Vehicle.Pos.Y });
         if (!float.IsNaN(_wDir)) g.Wind = new[] { _wDir, _wSpd, _tDir, _tSpd, _rDir, _rSpd, _pubDir, _pubSpd, (float)Math.Min(T - _pubT, 1e6) };
         if (!float.IsNaN(_vis)) g.Sky = new[] { _vis, _visT, _ceil, _ceilT, _rVis, _rCeil, (float)Math.Max(-1, _fogEnd - T), _pubVis, _pubCeil, _rain ? 1 : 0 };
@@ -196,6 +198,7 @@ public sealed partial class Simulation
         Stats = g.Stats ?? new ShiftStats(); EventsEnabled = g.EventsEnabled; _nextEvent = g.NextEvent;
         WeatherChanges = g.WeatherChanges; _nextTrend = g.NextTrend; _front = g.Front; WindTrend = g.WindTrend ?? ""; RunwayChanges = g.RunwayChanges;
         _nextRwyEvent = g.NextRwyEvent; _armedEvent = g.ArmedEvent;
+        DailyPattern = g.DailyPattern;
         foreach (var cd in g.Checks ?? new())
             if (L.Runways.FirstOrDefault(x => x.Name == cd.Rwy) is { } crw)
             {

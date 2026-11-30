@@ -73,6 +73,15 @@ public static class SelfTest
         sim.EventsEnabled = args.Contains("--events");   // off by default so matrices stay comparable
         sim.WeatherChanges = args.Contains("--weather");
         sim.RadioQuirks = args.Contains("--radio");   // say again / blocked calls / listen before transmit (radio log only)
+        sim.DailyPattern = args.Contains("--daily");
+        // --starthour H: the shift starts at local hour H today (daily pattern tests)
+        int shi = Array.IndexOf(args, "--starthour");
+        if (shi >= 0 && shi + 1 < args.Length)
+        {
+            var loc = LocalTime.At(apt, DateTime.UtcNow);
+            var want = loc.Date.AddHours(double.Parse(args[shi + 1], System.Globalization.CultureInfo.InvariantCulture));
+            sim.StartUtc = DateTime.SpecifyKind(want - LocalTime.Offset(apt, DateTime.UtcNow), DateTimeKind.Utc);
+        }
         // --wxshift MIN DIR/SPD: a front at MIN minutes turning the wind to DIR/SPD within 6 minutes (runway change test)
         int xi = Array.IndexOf(args, "--wxshift");
         double shiftAt = xi >= 0 && xi + 2 < args.Length ? double.Parse(args[xi + 1]) * 60 : -1;
@@ -84,6 +93,7 @@ public static class SelfTest
         double fogAt = fi >= 0 && fi + 1 < args.Length ? double.Parse(args[fi + 1]) * 60 : -1;
         if (fogAt >= 0) sim.WeatherChanges = true;
         double lvpSec = 0;
+        var movByHour = new SortedDictionary<int, int>(); int lastMov = 0;
         // --birdstrike MIN / --debris MIN: the next departure / landing after MIN minutes gets the event (runway inspection test)
         int bi = Array.IndexOf(args, "--birdstrike"), di = Array.IndexOf(args, "--debris");
         double birdAt = bi >= 0 && bi + 1 < args.Length ? double.Parse(args[bi + 1]) * 60 : -1, debrisAt = di >= 0 && di + 1 < args.Length ? double.Parse(args[di + 1]) * 60 : -1;
@@ -153,6 +163,7 @@ public static class SelfTest
             if (shiftAt >= 0 && sim.T >= shiftAt) { shiftAt = -1; sim.NewTrend(shiftDir, shiftSpd, 6); }
             if (fogAt >= 0 && sim.T >= fogAt) { fogAt = -1; sim.StartFog(400, 30); }
             if (sim.Lvp) lvpSec += 0.5;
+            if (sim.DailyPattern && sim.Landings + sim.Departures > lastMov) { int hh = sim.LocalNow.Hour; movByHour[hh] = movByHour.GetValueOrDefault(hh) + sim.Landings + sim.Departures - lastMov; lastMov = sim.Landings + sim.Departures; }
             if (birdAt >= 0 && sim.T >= birdAt) { birdAt = -1; sim.ArmEvent(1); }
             if (debrisAt >= 0 && sim.T >= debrisAt) { debrisAt = -1; sim.ArmEvent(2); }
             // the controller changes the runway direction one minute after the wind left the limits
@@ -308,6 +319,7 @@ public static class SelfTest
         }
         foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
         if (feed != null) Console.WriteLine($"LIVE arrivals {sim.LiveArrivals}, still queued {sim.LiveQueued}, status {feed.Status}");
+        if (sim.DailyPattern) Console.WriteLine("HOURLY (local) " + string.Join("  ", movByHour.Select(kv => $"{kv.Key:00}h:{kv.Value}")) + $"  curfew now: {sim.CurfewNow ?? "-"}");
         if (sim.WeatherChanges) Console.WriteLine($"WEATHER wind {sim.Wx.Dir}/{sim.Wx.Spd}, runway changes {sim.RunwayChanges}, LVP {lvpSec / 60:0} min, now {sim.Wx.Rule} {sim.Wx.Raw}");
         if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }

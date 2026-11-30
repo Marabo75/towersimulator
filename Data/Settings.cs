@@ -10,6 +10,7 @@ public sealed class Settings
     public bool Events = true;
     public bool WeatherChanges = true;
     public bool LiveTraffic;
+    public bool DailyPattern;
     public bool Voice = true;   // radio voices on by default
     public float RadioVolume = 0.9f;
     public bool HearTower = true;

@@ -20,7 +20,7 @@ public sealed partial class Simulation
     readonly Dictionary<Runway, (double t, Wake w)> _lastTakeoff = new();
 
     public double T;
-    public readonly DateTime StartUtc = DateTime.UtcNow;   // set by the restore constructor too
+    public DateTime StartUtc = DateTime.UtcNow;   // set by the restore constructor too (and by tests)
     public DateTime Utc => StartUtc.AddSeconds(T);
     public int Score, Landings, Departures, GoArounds, Incidents;
     public string Station;

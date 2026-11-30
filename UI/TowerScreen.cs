@@ -1030,6 +1030,11 @@ public sealed partial class TowerScreen
         }
         Sep();
         Field("UTC", _sim.Utc.ToString("HH:mm:ss"), Ui.Text1, FontKind.Display, 22);
+        {
+            string curfew = _sim.CurfewNow ?? "";
+            Field(curfew.Length > 0 ? "Nachtruhe" : "Ortszeit", _sim.LocalNow.ToString("HH:mm"), curfew.Length > 0 ? Ui.Warn : Ui.Text2, FontKind.Display, 18,
+                  curfew.Length > 0 ? $"{curfew} – kein (oder kaum) simulierter Verkehr" : _sim.DailyPattern ? "Verkehr folgt dem Tagesgang (Ortszeit)" : "Ortszeit am Flughafen");
+        }
         int mins = (int)(_sim.T / 60);
         Field("Dienst", $"{mins / 60}:{mins % 60:00}", Ui.Text2, FontKind.Display, 18, "Dauer der Schicht (Simulationszeit)");
         Sep();

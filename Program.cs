@@ -107,7 +107,7 @@ public static class Program
                         error = null;
                         loadDensity = density;
                         if (persist) { worldScreen.Store(settings); settings.Save(); }
-                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, worldScreen.LiveTraffic || args.Contains("--live"), voice, cts.Token));
+                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, worldScreen.LiveTraffic || args.Contains("--live"), worldScreen.DailyPattern || args.Contains("--daily"), voice, cts.Token));
                         screen = Screen.Loading;
                     }
                     else if (worldScreen.LoadRequested != null)
@@ -233,7 +233,7 @@ public static class Program
         return new Simulation(layout, db, voice, g) { RadioQuirks = true };
     }
 
-    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, bool liveTraffic, VoiceOutput voice, CancellationToken ct)
+    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, bool liveTraffic, bool daily, VoiceOutput voice, CancellationToken ct)
     {
         var rng = new Random();
         SetStatus($"{apt.Code} – {apt.Name}\nHole aktuelles Wetter (METAR) …");
@@ -252,7 +252,7 @@ public static class Program
             feed = new LiveTraffic(apt.Lat, apt.Lon, 60, first);
         }
         SetStatus($"{apt.Code} – {apt.Name}\nErzeuge Verkehr …");
-        return new Simulation(layout, db, wx, density, voice, null, feed) { EventsEnabled = events, WeatherChanges = weather, RadioQuirks = true };
+        return new Simulation(layout, db, wx, density, voice, null, feed) { EventsEnabled = events, WeatherChanges = weather, RadioQuirks = true, DailyPattern = daily };
     }
 
     public static (double s, double w, double n, double e) BoundingBox(AirportInfo apt)
