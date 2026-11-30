@@ -103,7 +103,7 @@ public static class Program
                         error = null;
                         loadDensity = density;
                         if (persist) { worldScreen.Store(settings); settings.Save(); }
-                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, voice, cts.Token));
+                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, worldScreen.LiveTraffic || args.Contains("--live"), voice, cts.Token));
                         screen = Screen.Loading;
                     }
                     else if (worldScreen.LoadRequested != null)
@@ -153,6 +153,7 @@ public static class Program
                     {
                         if (persist) { settings.Voice = voice.Enabled; settings.Save(); }
                         voice.Enabled = false;
+                        tower.Close();
                         tower = null;
                         screen = Screen.World;
                     }
@@ -200,7 +201,7 @@ public static class Program
         return new Simulation(layout, db, voice, g);
     }
 
-    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, VoiceOutput voice, CancellationToken ct)
+    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, bool liveTraffic, VoiceOutput voice, CancellationToken ct)
     {
         var rng = new Random();
         SetStatus($"{apt.Code} – {apt.Name}\nHole aktuelles Wetter (METAR) …");
@@ -210,8 +211,16 @@ public static class Program
         if (osm == null) SetStatus($"{apt.Code}: OSM nicht erreichbar – erzeuge vereinfachtes Layout aus Pistendaten …");
         SetStatus($"{apt.Code} – {apt.Name}\nBaue Rollweg-Netz und Parkpositionen …");
         var layout = LayoutBuilder.Build(apt, osm);
+        LiveTraffic? feed = null;
+        if (liveTraffic)
+        {
+            SetStatus($"{apt.Code} – {apt.Name}\nHole Live-Verkehr (ADS-B, adsb.lol) …");
+            List<LiveAc>? first = null;
+            try { first = await LiveTraffic.FetchAsync(apt.Lat, apt.Lon, 60, ct); } catch (Exception) when (!ct.IsCancellationRequested) { }
+            feed = new LiveTraffic(apt.Lat, apt.Lon, 60, first);
+        }
         SetStatus($"{apt.Code} – {apt.Name}\nErzeuge Verkehr …");
-        return new Simulation(layout, db, wx, density, voice) { EventsEnabled = events, WeatherChanges = weather };
+        return new Simulation(layout, db, wx, density, voice, null, feed) { EventsEnabled = events, WeatherChanges = weather };
     }
 
     public static (double s, double w, double n, double e) BoundingBox(AirportInfo apt)

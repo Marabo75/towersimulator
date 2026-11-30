@@ -61,7 +61,15 @@ public static class SelfTest
         if (wi >= 0 && wi + 1 < args.Length && args[wi + 1].Split('/') is [var wd, var ws] && int.TryParse(wd, out int wdir) && int.TryParse(ws, out int wspd))
         { wx.Dir = wdir; wx.Spd = wspd; }
         using var voice = new VoiceOutput();
-        var sim = new Simulation(L, db, wx, Density.High, voice, seed);
+        LiveTraffic? feed = null;
+        if (args.Contains("--live"))
+        {
+            List<LiveAc>? first = null;
+            try { first = LiveTraffic.FetchAsync(apt.Lat, apt.Lon, 60, default).GetAwaiter().GetResult(); } catch (Exception e) { Console.WriteLine("LIVE fetch failed: " + e.Message); }
+            Console.WriteLine($"LIVE snapshot: {first?.Count ?? 0} aircraft, {first?.Count(a => a.Ground) ?? 0} on the ground");
+            feed = new LiveTraffic(apt.Lat, apt.Lon, 60, first);
+        }
+        var sim = new Simulation(L, db, wx, Density.High, voice, seed, feed);
         sim.EventsEnabled = args.Contains("--events");   // off by default so matrices stay comparable
         sim.WeatherChanges = args.Contains("--weather");
         // --wxshift MIN DIR/SPD: a front at MIN minutes turning the wind to DIR/SPD within 6 minutes (runway change test)
@@ -284,6 +292,7 @@ public static class SelfTest
             }
         }
         foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
+        if (feed != null) Console.WriteLine($"LIVE arrivals {sim.LiveArrivals}, still queued {sim.LiveQueued}, status {feed.Status}");
         if (sim.WeatherChanges) Console.WriteLine($"WEATHER wind {sim.Wx.Dir}/{sim.Wx.Spd}, runway changes {sim.RunwayChanges}, LVP {lvpSec / 60:0} min, now {sim.Wx.Rule} {sim.Wx.Raw}");
         if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }

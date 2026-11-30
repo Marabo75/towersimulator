@@ -137,8 +137,9 @@ public sealed partial class Simulation
             if (TrySpawnArrival(_reentry[i].ac)) _reentry.RemoveAt(i);
             else _reentry[i] = (T + 20, _reentry[i].ac);
         }
+        LiveTick();
         if (T >= _nextArr)
-            _nextArr = TrySpawnArrival(null) ? T + NextInterval(ArrPerHour) : T + 15;
+            _nextArr = LiveActive ? T + 30 : TrySpawnArrival(null) ? T + NextInterval(ArrPerHour) : T + 15;   // live arrivals replace the generator
         if (T >= _nextDep)
             _nextDep = TrySpawnDeparture() ? T + NextInterval(DepPerHour) : T + 20;
         if (L.Stands.Count(s => s.Occupant == null) < 3)
@@ -243,6 +244,7 @@ public sealed partial class Simulation
             ac.OtherAirport = PickOtherAirport(ac)?.Icao ?? "";
             ac.Squawk = $"{Rng.Next(1, 8)}{Rng.Next(0, 8)}{Rng.Next(0, 8)}{Rng.Next(0, 8)}";
         }
+        else if (LiveFeed != null && LiveDeparture() is { } live) ac = live;   // a real aircraft from the ground picture
         else
         {
             ac = CreateFlight(false);
@@ -270,7 +272,8 @@ public sealed partial class Simulation
     void InitialTraffic()
     {
         int parked = Math.Min(L.Stands.Count / 4, 14);
-        for (int i = 0; i < parked; i++)
+        int live = LiveFeed != null ? LiveInitialTraffic(parked) : 0;
+        for (int i = live; i < parked; i++)
         {
             var ac = CreateFlight(true);
             var st = FreeStandFor(ac.Type);
@@ -281,7 +284,7 @@ public sealed partial class Simulation
             ac.TurnaroundAt = T + 90 + Rng.Next(0, 1500);
             Traffic.Add(ac);
         }
-        for (int i = 0; i < 2; i++)
+        for (int i = live > 0 ? 2 : 0; i < 2; i++)   // live: two real departures are already on their way
         {
             var ac = CreateFlight(false);
             var st = FreeStandFor(ac.Type);
@@ -290,8 +293,8 @@ public sealed partial class Simulation
             Traffic.Add(ac);
             PrepareDeparture(ac, T + 4 + i * 35);
         }
-        TrySpawnArrival(null, 4.5f);
-        TrySpawnArrival(null, 8.5f);
+        if (!LiveActive) { TrySpawnArrival(null, 4.5f);
+        TrySpawnArrival(null, 8.5f); }
         _nextArr = T + 120;
         _nextDep = T + 100;
     }

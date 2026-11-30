@@ -19,6 +19,9 @@ public sealed partial class TowerScreen
     bool _confirmExit, _confirmJustOpened;
     public bool ExitRequested;
 
+    /// <summary>Leaving the tower: stop polling live traffic.</summary>
+    public void Close() => _sim.LiveFeed?.Dispose();
+
     const int TopH = 56, LeftW = 320, RightW = 344, BottomH = 196;
 
     readonly Density _density;
@@ -714,7 +717,7 @@ public sealed partial class TowerScreen
         Ui.Round(wr, 4, new Color(8, 10, 14, 200));
         Ui.Text(wt, wr.X + 6, wr.Y + 2, 12, Ui.Text1, FontKind.MonoBold);
 
-        string credit = "© OpenStreetMap-Mitwirkende (ODbL)";
+        string credit = "© OpenStreetMap-Mitwirkende (ODbL)" + (_sim.LiveFeed != null ? " · " + LiveTraffic.Attribution : "");
         Ui.TextRight(credit, _map.X + _map.Width - 10, _map.Y + _map.Height - 18, 11, Ui.Alpha(Ui.Text2, 0.6f));
         if (_paused)
         {
@@ -957,7 +960,17 @@ public sealed partial class TowerScreen
         x += Ui.Measure(_sim.Apt.Code, 28, FontKind.Display).X + 12;
         float nameW = Math.Clamp(W * 0.11f, 120, 200);
         Ui.Text(Ui.Fit(_sim.Station, nameW, 14, FontKind.Semi), x, 10, 14, Ui.Text1, FontKind.Semi);
-        Ui.Text(Ui.Fit(_sim.Apt.Name, nameW, 12), x, 29, 12, Ui.Text2);
+        if (_sim.LiveFeed is { } feed)
+        {
+            // live traffic: badge instead of the airport name, status as tooltip
+            bool on = _sim.LiveActive;
+            float bw = Ui.Badge(on ? "  LIVE" : "LIVE · simuliert", x, 28, on ? Ui.Good : Ui.Warn, null, 10, 16, FontKind.MonoBold);
+            if (on) Raylib.DrawCircleV(new Vector2(x + 9, 36), 3f, Ui.Alpha(Ui.Good, 0.5f + 0.5f * Ui.Pulse(1.2f)));
+            if (Ui.MouseIn(new Rectangle(x, 26, bw, 20)))
+                Ui.Tip($"Echtverkehr: {feed.Status}. Live-Anflüge bisher {_sim.LiveArrivals}, eingeplant {_sim.LiveQueued}." +
+                       (on ? "" : " Gerade keine Live-Anflüge – simulierter Verkehr füllt auf.") + $" {LiveTraffic.Attribution}");
+        }
+        else Ui.Text(Ui.Fit(_sim.Apt.Name, nameW, 12), x, 29, 12, Ui.Text2);
         x += nameW + 14;
         void Sep() { Raylib.DrawLineEx(new Vector2(x, 12), new Vector2(x, TopH - 12), 1, Ui.Border); x += 16; }
         void Field(string cap, string val, Color c, FontKind k = FontKind.Display, int size = 18, string? tip = null)
@@ -1120,7 +1133,8 @@ public sealed partial class TowerScreen
             Ui.Badge(t, rx - bw, sr.Y + 7, wait > 90 ? Ui.Bad : Ui.Warn, null, 11, 18, FontKind.MonoBold);
         }
 
-        string route = a.IsArrival ? $"{a.OtherAirport} → {_sim.Apt.Code}" : $"{_sim.Apt.Code} → {a.OtherAirport}";
+        string other = a.OtherAirport.Length > 0 ? a.OtherAirport : "—";
+        string route = a.IsArrival ? $"{other} → {_sim.Apt.Code}" : $"{_sim.Apt.Code} → {other}";
         if (a.Stand != null) route += $"   Stand {a.Stand.Ref}";
         Ui.Text(Ui.Fit(route, sr.Width - 24, 12, FontKind.Mono), x, sr.Y + 25, 12, Ui.Text3, FontKind.Mono);
         string st = _sim.StatusOf(a);
@@ -1186,7 +1200,7 @@ public sealed partial class TowerScreen
             Ui.Caption(cap, cx, yy);
             Ui.Text(Ui.Fit(val, cw - 6, 14, FontKind.MonoBold), cx, yy + 14, 14, Ui.Text1, FontKind.MonoBold);
         }
-        Cell(0, 0, a.IsArrival ? "Von" : "Nach", a.OtherAirport);
+        Cell(0, 0, a.IsArrival ? "Von" : "Nach", a.OtherAirport.Length > 0 ? a.OtherAirport : "unbekannt");
         Cell(1, 0, "Piste", a.Rwy?.Ident ?? "–");
         Cell(2, 0, "Stand", a.Stand?.Ref ?? "–");
         Cell(0, 1, a.Airborne ? "Höhe" : "Squawk", a.Airborne ? $"{a.Alt + _sim.Apt.ElevFt:0}" : a.Squawk);

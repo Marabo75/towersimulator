@@ -32,11 +32,11 @@ public sealed partial class Simulation
     readonly HashSet<string> _usedCallsigns = new();
     public const float SpawnDistNm = 10f;
 
-    public Simulation(AirportLayout layout, AirportDatabase db, Weather wx, Density density, VoiceOutput voice, int? seed = null)
+    public Simulation(AirportLayout layout, AirportDatabase db, Weather wx, Density density, VoiceOutput voice, int? seed = null, LiveTraffic? live = null)
     {
         Rng = seed.HasValue ? new Random(seed.Value) : new Random();
         _wxRng = seed.HasValue ? new Random(seed.Value * 7919 + 17) : new Random();   // own stream: weather on/off keeps the traffic identical
-        L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice; Wx.ParseRaw();
+        L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice; Wx.ParseRaw(); LiveFeed = live;
         L.RecordSplits = true;
         string city = Apt.City.Length > 0 ? Apt.City : Apt.Name;
         foreach (var cut in new[] { " am ", " an der ", " im ", "/", ",", " (", "-" })

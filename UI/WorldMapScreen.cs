@@ -18,6 +18,7 @@ public sealed class WorldMapScreen
     public bool LiveWeather = true;
     public bool Events = true;          // emergencies during the shift
     public bool WeatherChanges = true;  // wind shifts and fronts during the shift
+    public bool LiveTraffic;           // real inbound traffic from live ADS-B data
 
     public AirportInfo? StartRequested;
     public string? LoadRequested;        // path of a saved shift to load
@@ -32,7 +33,7 @@ public sealed class WorldMapScreen
         _zoom = 6;
         if (s != null)
         {
-            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges;
+            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges; LiveTraffic = s.LiveTraffic;
             if (!float.IsNaN(s.MapY)) { _center = new Vector2(s.MapLon, s.MapY); _zoom = Math.Clamp(s.MapZoom, 2.2f, 4000f); }
             _selected = db.Airports.FirstOrDefault(a => a.Code == s.LastAirport);
         }
@@ -42,7 +43,7 @@ public sealed class WorldMapScreen
     /// <summary>Writes the map view and choices back into the settings.</summary>
     public void Store(Settings s)
     {
-        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events; s.WeatherChanges = WeatherChanges;
+        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events; s.WeatherChanges = WeatherChanges; s.LiveTraffic = LiveTraffic;
         s.MapLon = _center.X; s.MapY = _center.Y; s.MapZoom = _zoom;
         s.LastAirport = _selected?.Code ?? "";
     }
@@ -83,7 +84,7 @@ public sealed class WorldMapScreen
         var mouse = Raylib.GetMousePosition();
         Ui.MouseBlocked = false; Ui.ClickConsumed = false;
         var searchRect = new Rectangle(20, 20, 420, 44 + (_results.Count > 0 ? _results.Count * 34 + 10 : 0));
-        var infoRect = new Rectangle(W - 444, 20, 424, 540);
+        var infoRect = new Rectangle(W - 444, 20, 424, 604);
         if (Raylib.GetTime() - _savesAt > 3) { _saves = SaveGame.List(); _savesAt = Raylib.GetTime(); }
         var savesRect = new Rectangle(20, searchRect.Y + searchRect.Height + 12, 420, _saves.Count == 0 || _results.Count > 0 ? 0 : 44 + Math.Min(6, _saves.Count) * 52);
         bool updVisible = Updater.Status is Updater.State.Available or Updater.State.Downloading or Updater.State.Ready or Updater.State.Failed;
@@ -415,6 +416,15 @@ public sealed class WorldMapScreen
         float sw = (w - 8) / 3;
         for (int i = 0; i < 3; i++)
             if (Ui.Segment(new Rectangle(x + 3 + i * (sw + 1), y + 3, sw, 28), names[i], (int)Density == i, Ui.Accent, 13)) Density = (Density)i;
+        y += 46;
+        Ui.Caption("Verkehr", x, y); y += 18;
+        var seg2 = new Rectangle(x, y, w, 34);
+        Ui.Round(seg2, 7, new Color(0, 0, 0, 90));
+        float hw = (w - 8) / 2;
+        if (Ui.Segment(new Rectangle(x + 3, y + 3, hw, 28), "Simuliert", !LiveTraffic, Ui.Accent, 13, "Erfundene Flüge in der gewählten Dichte – funktioniert immer")) LiveTraffic = false;
+        if (Ui.Segment(new Rectangle(x + 4 + hw, y + 3, hw, 28), "Echt (live)", LiveTraffic, Ui.Good, 13,
+                       "Echte Anflüge mit Rufzeichen und Typ aus Live-ADS-B-Daten (adsb.lol, ODbL); ab 10 NM übernimmst du. Ohne Daten (Nacht, Nachtflugverbot) wird simuliert aufgefüllt."))
+            LiveTraffic = true;
         y += 46;
         Ui.Caption("Optionen", x, y); y += 18;
         float ow = (w - 6) / 2;

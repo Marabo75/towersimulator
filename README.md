@@ -44,6 +44,7 @@ Voraussetzung: .NET 10 Runtime, Internetverbindung beim ersten Laden eines Flugh
 | Layout: Pisten, Rollwege mit Bezeichnungen, Vorfelder, Parkpositionen, Haltepunkte, Terminals | OpenStreetMap über die Overpass-API (© OpenStreetMap-Mitwirkende, ODbL) |
 | Weltkarte (Küsten, Grenzen) | Natural Earth (Public Domain) |
 | Aktuelles Wetter (Wind, QNH, METAR) | NOAA Aviation Weather Center |
+| Live-Verkehr (Option „Echt (live)“): Positionen, Rufzeichen, Typen | adsb.lol Open Data (ODbL 1.0); nur Typen aus der Typenliste werden übernommen |
 | Flugzeugtypen | 43 reale Typen mit echten Abmessungen, Wirbelschleppenkategorie, Anflug- und Rotationsgeschwindigkeit |
 | Airlines | ~95 echte Airlines mit ICAO-Kennung, Rufzeichen und typischer Flotte, je nach Region gewichtet |
 
@@ -130,6 +131,17 @@ im Dunst):
 - Gerollt wird höchstens mit 10 kt.
 - Kreuzungen müssen vor einem Anflug auf 3 NM erledigt sein, Line-up ist bis 2 NM und die Startfreigabe bis 3 NM
   erlaubt, sonst gibt es Strafpunkte.
+
+**Verkehr: Simuliert oder Echt (live)** (Weltkarte): Mit „Echt (live)“ kommen die Anflüge aus dem aktuellen
+ADS-B-Bild rund um den Flughafen (offene Daten von [adsb.lol](https://adsb.lol), ODbL 1.0, ohne Anmeldung). Jeder Flug,
+der sich im Umkreis von 60 NM im Sinkflug auf den Platz zubewegt, meldet sich mit echtem Rufzeichen und Flugzeugtyp
+etwa dann auf dem 10-NM-Endanflug, wenn er dort wirklich ankäme; ab da übernimmst du. Flugzeuge, die beim Start am
+Boden stehen, belegen die Parkposition, die ihrer echten Position am nächsten liegt, und werden zu Abflügen.
+- Abgerufen wird alle 2 Minuten, gesendet wird nur die Position des Flughafens.
+- Herkunft und Ziel enthalten die offenen Daten nicht verlässlich, sie bleiben „—“.
+- Nachts, bei Nachtflugverbot, ohne Internet oder wenn der Dienst sein Tageslimit erreicht, füllt simulierter
+  Verkehr auf. Das Badge „LIVE“ unter dem Stationsnamen zeigt den Status (Tooltip: Anzahl Flugzeuge, Live-Anflüge).
+- Ein geladener Spielstand läuft mit simuliertem Verkehr weiter.
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
