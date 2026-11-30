@@ -534,7 +534,7 @@ public sealed partial class Simulation
         h.Cleared = true;
         if (ac.Request == Req.Crossing) ac.ClearRequest();
         var r = h.Rwy;
-        var arr = ArrivalWithin(r, 1.5f);
+        var arr = ArrivalWithin(r, Lvp ? 3f : 1.5f);   // LVP: the ILS sensitive area must be clear early
         var roll = CrossingConflict(ac, h);
         if (arr != null) Penalty(40, $"Pistenkreuzung freigegeben, obwohl {arr.Callsign} im Endanflug ist", ac, "Kreuzung vor Anflug/Startlauf");
         else if (roll != null) Penalty(40, $"Pistenkreuzung freigegeben während {roll.Callsign} auf der Piste rollt", ac, "Kreuzung vor Anflug/Startlauf");
@@ -563,12 +563,12 @@ public sealed partial class Simulation
         if (h != null && h.LineUp) h.Cleared = true;
         ac.LineUpClr = true;
         ac.ClearRequest();
-        var arr = ArrivalWithin(ac.Rwy!.Rwy, 1.0f);
+        var arr = ArrivalWithin(ac.Rwy!.Rwy, Lvp ? 2f : 1.0f);
         var other = RunwayAssigned(ac.Rwy.Rwy, ac);
         var through = RollingThrough(ac);
         if (through != null) Penalty(40, $"Line-up vor {through.Callsign} im Startlauf", ac, "Line-up vor startendem Verkehr");
         else if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac, "Line-up auf belegte Piste");
-        else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter 1 NM ist", ac, "Line-up vor Anflug");
+        else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter {(Lvp ? 2 : 1)} NM ist", ac, "Line-up vor Anflug");
         Atc(ac, $"runway {ac.Rwy.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
         Readback(ac, $"Lining up and waiting runway {ac.Rwy.Ident}", $"Line up and wait, {ac.Rwy.Spoken}");
     }
@@ -582,11 +582,11 @@ public sealed partial class Simulation
         var r = ac.Rwy!.Rwy;
         var blocker = Traffic.FirstOrDefault(o => o != ac && o.IsGround && (r.OnPavement(o.Pos) || (o.Phase == Phase.TakeoffRoll && o.Rwy?.Rwy == r)) &&
                                                   !(o.Phase == Phase.TaxiOut && o.Route != null && !r.OnPavement(o.Pos)));
-        var arr = ArrivalWithin(r, 2.0f);
+        var arr = ArrivalWithin(r, Lvp ? 3f : 2.0f);
         var other = RunwayAssigned(r, ac);
         if (other != null && blocker == null) blocker = other;
         if (blocker != null) Penalty(50, $"Startfreigabe bei belegter Piste ({blocker.Callsign})", ac, "Startfreigabe bei belegter Piste");
-        else if (arr != null) Penalty(40, $"Startfreigabe obwohl {arr.Callsign} unter 2 NM im Anflug ist", ac, "Startfreigabe vor Anflug");
+        else if (arr != null) Penalty(40, $"Startfreigabe obwohl {arr.Callsign} unter {(Lvp ? 3 : 2)} NM im Anflug ist", ac, "Startfreigabe vor Anflug");
         else if (OppositeArrival(ac.Rwy) is { } opp) Penalty(50, $"Start gegen die Landerichtung: {opp.Callsign} im Anflug auf {opp.Rwy!.Ident}", ac, "Start gegen Landerichtung");
         Atc(ac, $"{Phrase.WindText(Wx)}, runway {ac.Rwy.Ident}, cleared for take-off", $"{Phrase.Wind(Wx)}, {ac.Rwy.Spoken}, cleared for take off");
         Readback(ac, $"Cleared for take-off runway {ac.Rwy.Ident}", $"Cleared for take off, {ac.Rwy.Spoken}");

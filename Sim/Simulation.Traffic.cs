@@ -162,12 +162,14 @@ public sealed partial class Simulation
         {
             bool behind = o.Dist < dist;
             var (lead, follow) = behind ? (o.Type, ac.Type) : (ac.Type, o.Type);
-            float sep = (SeparationNm(lead.Wake, follow.Wake) + 0.8f) * Geo.Nm;
+            // LVP: at least 6 NM so the ILS sensitive area is clear before the next one is close in
+            float sepNm = Lvp ? MathF.Max(6, SeparationNm(lead.Wake, follow.Wake)) : SeparationNm(lead.Wake, follow.Wake);
+            float sep = (sepNm + 0.8f) * Geo.Nm;
             if (MathF.Abs(o.Dist - dist) < sep) return false;
             float dt = TimeToThreshold(ac.Type, dist, e) - TimeToThreshold(o.Type, o.Dist, e);
             // over the threshold the follower must still be (separation - 0.5 NM) behind at its approach speed – reduced
             // separation on final is 2.5 NM; pairs of equal types compress from 3.8 to about 2.9 NM and stay allowed
-            float needT = (SeparationNm(lead.Wake, follow.Wake) - 0.5f) * Geo.Nm / FinalGs(follow, 0, e);
+            float needT = (sepNm - 0.5f) * Geo.Nm / FinalGs(follow, 0, e);
             return behind ? dt >= needT : -dt >= needT;
         });
         // after a runway change: not while traffic still uses the opposite direction (last arrivals, lined-up departures)

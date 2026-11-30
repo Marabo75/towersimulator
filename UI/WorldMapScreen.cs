@@ -419,7 +419,7 @@ public sealed class WorldMapScreen
         Ui.Caption("Optionen", x, y); y += 18;
         float ow = (w - 6) / 2;
         if (Ui.Segment(new Rectangle(x, y, ow, 28), LiveWeather ? "Echtwetter" : "Sim. Wetter", LiveWeather, Ui.Good, 12, LiveWeather ? "Aktuelles METAR von NOAA AWC (klicken: simuliertes Wetter)" : "Simuliertes Wetter (klicken: aktuelles METAR)")) LiveWeather = !LiveWeather;
-        if (Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Winddrehung", WeatherChanges, Ui.Accent, 12, "Der Wind dreht während der Schicht, gelegentlich zieht eine Front durch – dann ist ein Pistenwechsel fällig")) WeatherChanges = !WeatherChanges;
+        if (Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Wetterwechsel", WeatherChanges, Ui.Accent, 12, "Wind, Sicht und Wolken ändern sich: Fronten drehen den Wind (Pistenwechsel), Nebel bringt LVP-Betrieb")) WeatherChanges = !WeatherChanges;
         y += 34;
         if (Ui.Segment(new Rectangle(x, y, ow, 28), "Notfälle", Events, Ui.Bad, 12, "Gelegentliche PAN-PAN- und MAYDAY-Notfälle im Anflug")) Events = !Events;
         if (cached && Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Neu laden", ForceReload, Ui.Warn, 12, "Flughafen-Layout erneut aus OpenStreetMap laden")) ForceReload = !ForceReload;

@@ -36,7 +36,7 @@ public sealed class SaveGame
     public List<float[]> Splits = new();                        // runtime edge splits: [edge, x, y]
     public ShiftStats Stats = new();
     public bool EventsEnabled; public double NextEvent = -1;
-    public bool WeatherChanges; public float[] Wind = Array.Empty<float>(); public double NextTrend; public bool Front; public string WindTrend = ""; public int RunwayChanges;
+    public bool WeatherChanges; public float[] Wind = Array.Empty<float>(); public double NextTrend; public bool Front; public string WindTrend = ""; public int RunwayChanges; public float[] Sky = Array.Empty<float>();
 
     public sealed class WxDto
     {
@@ -126,6 +126,7 @@ public sealed partial class Simulation
         g.Stats = Stats; g.EventsEnabled = EventsEnabled; g.NextEvent = _nextEvent;
         g.WeatherChanges = WeatherChanges; g.NextTrend = _nextTrend; g.Front = _front; g.WindTrend = WindTrend; g.RunwayChanges = RunwayChanges;
         if (!float.IsNaN(_wDir)) g.Wind = new[] { _wDir, _wSpd, _tDir, _tSpd, _rDir, _rSpd, _pubDir, _pubSpd, (float)Math.Min(T - _pubT, 1e6) };
+        if (!float.IsNaN(_vis)) g.Sky = new[] { _vis, _visT, _ceil, _ceilT, _rVis, _rCeil, (float)Math.Max(-1, _fogEnd - T), _pubVis, _pubCeil, _rain ? 1 : 0 };
         foreach (var (ei, p) in L.Splits) g.Splits.Add(new[] { ei, p.X, p.Y });
         foreach (var e in L.AllEnds) g.RunwayUse[e.Ident] = e.Use;
         foreach (var (r, v) in _lastTakeoff) g.LastTakeoff[r.Name] = new[] { v.t, (double)(int)v.w };
@@ -184,12 +185,14 @@ public sealed partial class Simulation
         L.Splits.Clear(); L.Splits.AddRange(g.Splits.Select(s => ((int)s[0], new Vector2(s[1], s[2]))));
         L.RecordSplits = true;
         Wx = new Weather { Dir = g.Wx.Dir, Spd = g.Wx.Spd, Gust = g.Wx.Gust, Qnh = g.Wx.Qnh, Variable = g.Wx.Variable, Live = g.Wx.Live, Visibility = g.Wx.Visibility, Raw = g.Wx.Raw, TempC = g.Wx.TempC };
+        Wx.ParseRaw();
         T = g.T; StartUtc = g.StartUtc; Score = g.Score; Landings = g.Landings; Departures = g.Departures; GoArounds = g.GoArounds; Incidents = g.Incidents;
         Station = g.Station; DepFreq = g.DepFreq; AppFreq = g.AppFreq; Atis = g.Atis; ArrPerHour = g.ArrPerHour; DepPerHour = g.DepPerHour;
         _nextArr = g.NextArr; _nextDep = g.NextDep; _nextId = g.NextId;
         Stats = g.Stats ?? new ShiftStats(); EventsEnabled = g.EventsEnabled; _nextEvent = g.NextEvent;
         WeatherChanges = g.WeatherChanges; _nextTrend = g.NextTrend; _front = g.Front; WindTrend = g.WindTrend ?? ""; RunwayChanges = g.RunwayChanges;
         if (g.Wind is { Length: 9 } w) { _wDir = w[0]; _wSpd = w[1]; _tDir = w[2]; _tSpd = w[3]; _rDir = w[4]; _rSpd = w[5]; _pubDir = (int)w[6]; _pubSpd = (int)w[7]; _pubT = T - Math.Min(w[8], 1e6f); }
+        if (g.Sky is { Length: 10 } k) { _vis = k[0]; _visT = k[1]; _ceil = k[2]; _ceilT = k[3]; _rVis = k[4]; _rCeil = k[5]; _fogEnd = k[6] < 0 ? -1 : T + k[6]; _pubVis = (int)k[7]; _pubCeil = (int)k[8]; _rain = k[9] > 0; }
         foreach (var c in g.UsedCallsigns) _usedCallsigns.Add(c);
         foreach (var e in L.AllEnds) e.Use = g.RunwayUse.GetValueOrDefault(e.Ident, RunwayUse.Off);
         foreach (var (name, v) in g.LastTakeoff)

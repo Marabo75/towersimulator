@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.RegularExpressions;
 
 namespace TowerSim;
 
@@ -48,13 +47,18 @@ public sealed partial class Simulation
         if (MathF.Abs(dd) > 0.01f) _wDir = Geo.Norm360(_wDir + MathF.Sign(dd) * MathF.Min(MathF.Abs(dd), _rDir * dt));
         float ds = _tSpd - _wSpd;
         if (MathF.Abs(ds) > 0.01f) _wSpd += MathF.Sign(ds) * MathF.Min(MathF.Abs(ds), _rSpd * dt);
-        if (_front && MathF.Abs(Geo.AngleDiff(_wDir, _tDir)) < 1 && MathF.Abs(_tSpd - _wSpd) < 0.5f) { _front = false; WindTrend = ""; }
+        if (_front && MathF.Abs(Geo.AngleDiff(_wDir, _tDir)) < 1 && MathF.Abs(_tSpd - _wSpd) < 0.5f)
+        {
+            _front = false; WindTrend = "";
+            if (_rain) SetSky(9999, 5000, false, 15);   // the rain moves on with the front
+        }
+        bool sky = SkyTick(dt);
 
         int dir = (int)MathF.Round(_wDir / 10f) * 10; if (dir <= 0) dir += 360;
         int spd = (int)MathF.Round(_wSpd);
         // like a real ATIS: a new information only on a significant change, and not more often than every two minutes
         bool settled = !_front && (dir != _pubDir || spd != _pubSpd) && MathF.Abs(Geo.AngleDiff(_wDir, _tDir)) < 1 && MathF.Abs(_tSpd - _wSpd) < 0.5f;
-        if (T - _pubT >= 120 && (MathF.Abs(Geo.AngleDiff(_pubDir, dir)) >= 30 || Math.Abs(spd - _pubSpd) >= 5 || (settled && (MathF.Abs(Geo.AngleDiff(_pubDir, dir)) >= 20 || Math.Abs(spd - _pubSpd) >= 3)))) PublishWind(dir, spd);
+        if (T - _pubT >= 120 && (sky || MathF.Abs(Geo.AngleDiff(_pubDir, dir)) >= 30 || Math.Abs(spd - _pubSpd) >= 5 || (settled && (MathF.Abs(Geo.AngleDiff(_pubDir, dir)) >= 20 || Math.Abs(spd - _pubSpd) >= 3)))) PublishWx(dir, spd);
     }
 
     /// <summary>Next trend: usually a slow drift, sometimes a front that turns the wind by 70–150°. Forced values for tests.</summary>
@@ -80,6 +84,9 @@ public sealed partial class Simulation
         _rSpd = MathF.Max(0.001f, MathF.Abs(_tSpd - _wSpd) / (float)sec);
         _front = front;
         _nextTrend = T + sec + 600 + _wxRng.Next(0, 900);
+        // a front brings rain and low cloud (IMC); light wind without a front sometimes lets fog form
+        if (front) SetSky(_wxRng.Next(30, 71) * 100, _wxRng.Next(7, 15) * 100, true, minutes * 0.6);
+        else if (_fogEnd < 0 && _tSpd <= 7 && _wxRng.NextDouble() < 0.25) StartFog();
         int td = (int)MathF.Round(_tDir / 10f) * 10; if (td <= 0) td += 360;
         if (front)
         {
@@ -88,17 +95,95 @@ public sealed partial class Simulation
         }
     }
 
-    void PublishWind(int dir, int spd)
+    // ------------------------------------------------------------------ visibility and clouds
+
+    float _vis = float.NaN, _visT, _ceil, _ceilT, _rVis, _rCeil;   // m / ft, rates in ln units per second
+    double _fogEnd = -1;
+    bool _rain;
+    int _pubVis = 9999, _pubCeil = 5000;
+
+    /// <summary>Low visibility procedures in force (visibility below 1500 m or ceiling below 500 ft).</summary>
+    public bool Lvp => Wx.Lvp;
+
+    void SkyInit()
     {
+        _vis = _visT = Math.Min(Wx.VisM, 9999); _ceil = _ceilT = Math.Min(Wx.CeilFt, 5000);
+        _pubVis = (int)_vis; _pubCeil = (int)_ceil;
+    }
+
+    /// <summary>Visibility and ceiling move towards new values within <paramref name="minutes"/>.</summary>
+    void SetSky(float vis, float ceil, bool rain, double minutes)
+    {
+        if (float.IsNaN(_vis)) SkyInit();
+        _visT = vis; _ceilT = ceil; _rain = rain;
+        float sec = (float)Math.Max(60, minutes * 60);
+        _rVis = MathF.Max(1e-5f, MathF.Abs(MathF.Log(_visT / _vis)) / sec);
+        _rCeil = MathF.Max(1e-5f, MathF.Abs(MathF.Log(_ceilT / _ceil)) / sec);
+    }
+
+    /// <summary>Radiation fog in light wind: the visibility drops within 10 minutes and stays low for 25–50 minutes.</summary>
+    public void StartFog(float? vis = null, double? lastsMin = null, double buildMin = 10)
+    {
+        float v = vis ?? _wxRng.Next(200, 1201);
+        SetSky(v, v < 600 ? _wxRng.Next(1, 3) * 100 : _wxRng.Next(2, 5) * 100, false, buildMin);
+        _fogEnd = T + 600 + (lastsMin ?? 25 + _wxRng.Next(0, 26)) * 60;
+        Sys($"Wetter: Nebel zieht auf – Sicht sinkt in den nächsten 10 min auf etwa {RoundVis(v)} m.", MsgKind.Warning);
+    }
+
+    static float MoveLog(float cur, float target, float step)
+    {
+        if (MathF.Abs(MathF.Log(target / cur)) <= step) return target;
+        return cur * MathF.Exp(MathF.Sign(target - cur) * step);
+    }
+
+    static int RoundVis(float v) => v >= 9999 ? 9999 : v >= 5000 ? (int)(v / 1000) * 1000 : v >= 800 ? (int)(v / 100) * 100 : (int)(v / 50) * 50;
+    static int RoundCeil(float c) => c >= 5000 ? 5000 : (int)(c / 100) * 100;
+
+    /// <summary>Sky part of the weather tick; true when the change is worth a new ATIS.</summary>
+    bool SkyTick(float dt)
+    {
+        if (float.IsNaN(_vis)) SkyInit();
+        if (_fogEnd > 0 && T >= _fogEnd)
+        {
+            _fogEnd = -1;
+            SetSky(9999, 5000, false, 15);
+            Sys("Wetter: Der Nebel löst sich auf – Sicht steigt in den nächsten 15 min.", MsgKind.Warning);
+        }
+        _vis = MoveLog(_vis, _visT, _rVis * dt);
+        _ceil = MoveLog(_ceil, _ceilT, _rCeil * dt);
+        int v = RoundVis(_vis), c = RoundCeil(_ceil);
+        static string Cat(int v, int c) => v < 1500 || c < 500 ? "LVP" : v < 5000 || c < 1500 ? "IMC" : "VMC";
+        if (Cat(v, c) != Cat(_pubVis, _pubCeil)) return true;
+        float rv = MathF.Max(v, _pubVis) / (float)MathF.Max(1, MathF.Min(v, _pubVis)), rc = MathF.Max(c, _pubCeil) / (float)MathF.Max(1, MathF.Min(c, _pubCeil));
+        return (rv >= 1.6f && MathF.Min(v, _pubVis) < 9999) || (rc >= 1.6f && MathF.Min(c, _pubCeil) < 5000);
+    }
+
+    /// <summary>New METAR and ATIS information from the current wind, visibility and clouds.</summary>
+    void PublishWx(int dir, int spd)
+    {
+        bool wasLvp = Wx.Lvp, wasImc = Wx.Imc;
         _pubDir = dir; _pubSpd = spd; _pubT = T;
         Wx.Dir = dir; Wx.Spd = spd; Wx.Variable = false;
         if (Wx.Gust > 0 && Wx.Gust < spd + 5) Wx.Gust = 0;
+        int v = RoundVis(_vis), c = RoundCeil(_ceil);
+        _pubVis = v; _pubCeil = c;
+        bool fog = _fogEnd > 0 || (!_rain && v < 5000);
+        string phen = v < 1000 && fog ? "FG" : v < 5000 && fog ? "BR" : _rain ? (v < 4000 ? "RA" : "-RA") : "";
+        string clouds = c >= 5000 ? (_rain ? "SCT020 BKN040" : "FEW030") : v < 1000 && fog ? $"VV{c / 100:000}" : $"{(c < 1000 ? "OVC" : "BKN")}{c / 100:000}";
+        float dew = fog ? Wx.TempC - 0.5f : _rain ? Wx.TempC - 2 : Wx.TempC - 7;
+        static string Tc(float t) => (t < 0 ? "M" : "") + $"{MathF.Abs(MathF.Round(t)):00}";
         string grp = $"{dir:000}{spd:00}{(Wx.Gust > 0 ? $"G{Wx.Gust:00}" : "")}KT";
-        var rx = new Regex(@"\b(\d{3}|VRB)\d{2,3}(G\d{2,3})?KT\b");
-        Wx.Raw = rx.IsMatch(Wx.Raw) ? rx.Replace(Wx.Raw, grp, 1) : $"{Apt.Code} {grp} {Wx.Raw}".Trim();
+        // from the first change on the weather is our own development, no longer the real report
+        Wx.Raw = string.Join(" ", new[] { Apt.Code, $"{Utc:ddHHmm}Z", grp, $"{v:0000}", phen, clouds, $"{Tc(Wx.TempC)}/{Tc(dew)}", $"Q{Wx.Qnh}" }.Where(s => s.Length > 0));
+        Wx.Live = false;
+        Wx.ParseRaw();
         Atis = NextAtis(Atis);
         _advKey = "";
-        Sys($"ATIS Information {Atis}: Wind {dir:000}° {spd} kt.");
+        string sky = v < 9999 || c < 5000 ? $", Sicht {(v >= 9999 ? "über 10 km" : v + " m")}{(c < 5000 ? $", Wolken {c} ft" : "")}" : "";
+        Sys($"ATIS Information {Atis}: Wind {dir:000}° {spd} kt{sky}.");
+        if (Wx.Lvp && !wasLvp) Sys("LVP in Kraft – Anflüge mit mindestens 6 NM Abstand, Rollen höchstens 10 kt.", MsgKind.Warning);
+        else if (!Wx.Lvp && wasLvp) Sys("LVP aufgehoben – normale Abstände und Rollgeschwindigkeiten.", MsgKind.Good);
+        else if (Wx.Imc && !wasImc) Sys("Instrumentenwetter (IMC).");
     }
 
     static char NextAtis(char c) => c >= 'Z' || c < 'A' ? 'A' : (char)(c + 1);

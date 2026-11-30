@@ -36,7 +36,7 @@ public sealed partial class Simulation
     {
         Rng = seed.HasValue ? new Random(seed.Value) : new Random();
         _wxRng = seed.HasValue ? new Random(seed.Value * 7919 + 17) : new Random();   // own stream: weather on/off keeps the traffic identical
-        L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice;
+        L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice; Wx.ParseRaw();
         L.RecordSplits = true;
         string city = Apt.City.Length > 0 ? Apt.City : Apt.Name;
         foreach (var cut in new[] { " am ", " an der ", " im ", "/", ",", " (", "-" })
@@ -781,6 +781,7 @@ public sealed partial class Simulation
         int si = r.SegIndex(ac.S);
         vmax = MathF.Min(vmax, r.SegCap[Math.Min(si, r.SegCap.Length - 1)]);
         if (ac.Reverse) vmax = MathF.Min(vmax, 1.6f);
+        if (Lvp && ac.Phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Vacated && !r.SegRunway[Math.Min(si, r.SegRunway.Length - 1)]) vmax = MathF.Min(vmax, 5.2f);   // LVP: 10 kt
         for (int i = si + 1; i < r.Pts.Count && r.Cum[i] - ac.S < 600; i++)
         {
             float dd = r.Cum[i] - ac.S;

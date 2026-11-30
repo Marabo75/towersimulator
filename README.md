@@ -111,7 +111,7 @@ Piste stehen, bis die Feuerwehr fertig ist – die Piste ist dann einige Minuten
 Alarmkarte mit Restzeit), nachfolgende Anflüge müssen umgeplant werden oder durchstarten. Sicher abgewickelte Notfälle
 bringen 30 Bonuspunkte, ein Durchstarten des Notfalls kostet 30.
 
-**Winddrehung und Pistenwechsel** (auf der Weltkarte abschaltbar): Der Wind dreht während der Schicht langsam, und
+**Winddrehung und Pistenwechsel** (Option „Wetterwechsel“ auf der Weltkarte): Der Wind dreht während der Schicht langsam, und
 ab und zu zieht eine Front durch, die ihn innerhalb von etwa 10 Minuten um 70–150° dreht (Funkmeldung, Kopfzeile
 „Wind · Front“). Bei jeder deutlichen Änderung gibt es eine neue ATIS-Information. Gerät eine aktive Piste außerhalb der
 Windgrenzen, erscheint die Alarmkarte **„Pistenwechsel empfohlen“**. Ein Klick darauf (oder auf „Pistenwechsel“ in der
@@ -121,6 +121,15 @@ Pistentabelle) stellt die Betriebsrichtung um:
 - Anflüge im Endteil landen noch in der alten Richtung, die Pistentabelle zeigt sie als „auslaufend“.
 - Neue Anflüge kommen erst, wenn kein Gegenverkehr mehr unterwegs ist. Ein Start gegen die Landerichtung eines
   Anflugs kostet 50 Punkte, die Startprognose nennt dann „Gegenanflug …“.
+
+**Sicht, Wolken und LVP:** Mit dem Wetterwechsel ändern sich auch Sicht und Wolken. Fronten bringen Regen und tiefe
+Wolken (IMC), bei schwachem Wind bildet sich manchmal Nebel, der nach 25–50 Minuten wieder aufreißt. Unter 1500 m
+Sicht oder 500 ft Wolkenuntergrenze gelten **Low Visibility Procedures** (Badge „LVP“ oben und im Pistenbetrieb, Karte
+im Dunst):
+- Anflüge kommen mit mindestens 6 NM Abstand.
+- Gerollt wird höchstens mit 10 kt.
+- Kreuzungen müssen vor einem Anflug auf 3 NM erledigt sein, Line-up ist bis 2 NM und die Startfreigabe bis 3 NM
+  erlaubt, sonst gibt es Strafpunkte.
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
@@ -147,7 +156,7 @@ dotnet run -- --selftest EDDF none 120
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
 Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
-`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten).
+`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen.
 
 ## Projektstruktur
 

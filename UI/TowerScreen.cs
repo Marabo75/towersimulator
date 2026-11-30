@@ -76,6 +76,7 @@ public sealed partial class TowerScreen
         Raylib.ClearBackground(Ui.Bg);
         Raylib.BeginScissorMode((int)_map.X, (int)_map.Y, (int)_map.Width, (int)_map.Height);
         DrawAirport();
+        DrawHaze();
         DrawApproaches();
         DrawRoutes();
         DrawTraffic();
@@ -502,6 +503,23 @@ public sealed partial class TowerScreen
     /// Lit stop bars at runway holding points in use: red in front of an aircraft without clearance, green lead-on lights
     /// once it is cleared – as in a real tower at night (only the holds aircraft are taxiing towards are lit).
     /// </summary>
+    /// <summary>Mist and fog veil the airport below the traffic: the picture is the ground radar, the haze shows what the tower sees.</summary>
+    void DrawHaze()
+    {
+        int vis = _sim.Wx.VisM;
+        if (vis >= 5000) return;
+        float k = Math.Clamp((5000 - vis) / 4600f, 0, 1);   // 0 at 5 km, 1 at 400 m
+        Raylib.DrawRectangleRec(_map, new Color(150, 160, 175, (int)(18 + 72 * k)));
+        // drifting banks: a few soft, slowly moving blobs
+        float t = (float)_sim.T;
+        for (int i = 0; i < 6; i++)
+        {
+            float px = _map.X + _map.Width * (((i * 0.37f + t * 0.002f * (1 + i % 3)) % 1.2f) - 0.1f);
+            float py = _map.Y + _map.Height * (0.15f + 0.14f * i);
+            Raylib.DrawCircleGradient(new Vector2(px, py), 160 + 60 * (i % 3), new Color(170, 178, 190, (int)(40 * k)), new Color(170, 178, 190, 0));
+        }
+    }
+
     void DrawStopbars()
     {
         if (_scale < 0.12f) return;
@@ -922,15 +940,8 @@ public sealed partial class TowerScreen
     /// <summary>VMC/IMC from visibility and the lowest broken/overcast layer (or vertical visibility).</summary>
     static (string rule, Color col) FlightRule(Weather wx)
     {
-        // visibility: the first four-digit group of the METAR (metres); CAVOK and US statute-mile reports count as good
-        int vis = MetarBody(wx).Split(' ').Where(t => t.Length == 4 && t.All(char.IsDigit)).Select(int.Parse).DefaultIfEmpty(9999).First();
-        int ceil = 99999;
-        foreach (var tok in MetarBody(wx).Split(' '))
-            if ((tok.StartsWith("BKN") || tok.StartsWith("OVC")) && tok.Length >= 6 && int.TryParse(tok[3..6], out int h)) ceil = Math.Min(ceil, h * 100);
-            else if (tok.StartsWith("VV") && tok.Length >= 5 && int.TryParse(tok[2..5], out int vv)) ceil = Math.Min(ceil, vv * 100);
-        if (vis < 1500 || ceil < 500) return ("LVP", Ui.Bad);
-        if (vis < 5000 || ceil < 1500) return ("IMC", Ui.Warn);
-        return ("VMC", Ui.Good);
+        string r = wx.Rule;
+        return (r, r == "LVP" ? Ui.Bad : r == "IMC" ? Ui.Warn : Ui.Good);
     }
 
     void DrawTopBar(int W)
@@ -1266,6 +1277,11 @@ public sealed partial class TowerScreen
         float x = r.X + 14, w = r.Width - 28, y = r.Y + 6;
         Ui.HLine(r.X, r.X + r.Width, r.Y - 2);
         Ui.Caption("Pistenbetrieb", x, y + 5);
+        if (_sim.Lvp)
+        {
+            float bw = Ui.Badge("LVP", x + Ui.Measure("PISTENBETRIEB", 11, FontKind.Semi, 1.2f).X + 10, y + 3, Ui.Bad, null, 10, 16, FontKind.MonoBold);
+            if (Ui.MouseIn(new Rectangle(x, y, 140 + bw, 22))) Ui.Tip("Low Visibility Procedures: Anflüge mit mindestens 6 NM Abstand, Rollen höchstens 10 kt, Kreuzen nur bis 3 NM, Line-up bis 2 NM und Startfreigabe bis 3 NM vor einem Anflug");
+        }
         var advice = _sim.RunwayChangeAdvice();
         if (Ui.Button(new Rectangle(x + w - 110, y, 110, 22), advice != null ? "Pistenwechsel" : "nach Wind", primary: advice != null, size: 12,
                       tip: advice != null ? $"{advice} – {_sim.AdvicePlan}" : "Pisten nach aktuellem Wind neu einteilen (rollende Abflüge erhalten neue Routen)")) _sim.ChangeRunways();

@@ -70,6 +70,11 @@ public static class SelfTest
         int shiftDir = 0, shiftSpd = 0;
         if (shiftAt >= 0 && args[xi + 2].Split('/') is [var wsd, var ss2]) { shiftDir = int.Parse(wsd); shiftSpd = int.Parse(ss2); sim.WeatherChanges = true; }
         double adviceSince = -1;
+        // --fog MIN: fog (400 m) forms at MIN minutes and lasts 30 minutes
+        int fi = Array.IndexOf(args, "--fog");
+        double fogAt = fi >= 0 && fi + 1 < args.Length ? double.Parse(args[fi + 1]) * 60 : -1;
+        if (fogAt >= 0) sim.WeatherChanges = true;
+        double lvpSec = 0;
         Console.WriteLine($"Wind {wx.Dir}/{wx.Spd}; active: {string.Join(",", L.AllEnds.Where(e => e.Use != RunwayUse.Off).Select(e => e.Ident + ":" + e.Use))}");
         Console.WriteLine($"Initial traffic {sim.Traffic.Count}");
 
@@ -134,6 +139,8 @@ public static class SelfTest
             TrackWaits();
             sim.Update(0.5f);
             if (shiftAt >= 0 && sim.T >= shiftAt) { shiftAt = -1; sim.NewTrend(shiftDir, shiftSpd, 6); }
+            if (fogAt >= 0 && sim.T >= fogAt) { fogAt = -1; sim.StartFog(400, 30); }
+            if (sim.Lvp) lvpSec += 0.5;
             // the controller changes the runway direction one minute after the wind left the limits
             if (sim.WeatherChanges && sim.RunwayChangeAdvice() is { } adv)
             {
@@ -190,7 +197,7 @@ public static class SelfTest
                 if (ac.Phase == Phase.LinedUp && !ac.TakeoffClr && ac.Rwy?.Rwy is { } lr && sim.RunwayBlocker(lr, ac) == null && sim.RunwayAssigned(lr, ac) == null &&
                     !(sim.DepartureSeparation(ac, out double sepSince, out double sepNeed) && sepSince < sepNeed) &&
                     sim.DependentConflict(ac, 50) == null && sim.OppositeArrival(ac.Rwy) == null &&
-                    !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < 2.3f * Geo.Nm))
+                    !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < (sim.Lvp ? 3.3f : 2.3f) * Geo.Nm))
                     Do(sim, ac, "Startfreigabe");
                 if (args.Contains("--plantest"))
                 {
@@ -226,7 +233,7 @@ public static class SelfTest
                             // line-up + roll take ~90 s, plus the taxi still ahead (the call comes up to 150 m before the runway;
                             // EDDF 07L: IBE4762 needed 80 s more and ANA6539 had to go around)
                             double toGo = ac.Route != null ? Math.Max(0, ac.Route.Length - ac.S) / 8.0 : 0;
-                            bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < 4f * Geo.Nm) ||
+                            bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < (sim.Lvp ? 5f : 4f) * Geo.Nm) ||
                                        (r != null && ArrivalEta(sim, r) < 90 + toGo);
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
                                 rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : sim.OppositeArrival(ac.Rwy) != null ? "opposite" : "";
@@ -240,7 +247,7 @@ public static class SelfTest
                     case Req.Crossing:
                         var h = sim.NextHold(ac);
                         if (h != null && sim.CrossingConflict(ac, h) == null &&
-                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < 2.5f * Geo.Nm))
+                            !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < (sim.Lvp ? 4.5f : 2.5f) * Geo.Nm))
                             Do(sim, ac, "kreuzen");
                         else auto[ac] = sim.T;
                         break;
@@ -277,7 +284,7 @@ public static class SelfTest
             }
         }
         foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
-        if (sim.WeatherChanges) Console.WriteLine($"WEATHER wind {sim.Wx.Dir}/{sim.Wx.Spd}, runway changes {sim.RunwayChanges}");
+        if (sim.WeatherChanges) Console.WriteLine($"WEATHER wind {sim.Wx.Dir}/{sim.Wx.Spd}, runway changes {sim.RunwayChanges}, LVP {lvpSec / 60:0} min, now {sim.Wx.Rule} {sim.Wx.Raw}");
         if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
