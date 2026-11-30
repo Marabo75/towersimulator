@@ -257,30 +257,31 @@ public sealed partial class Simulation
     }
 
     /// <summary>Departures whose runway is no longer in use for take-off get the best runway in use (taxiing ones a new route).</summary>
-    public void ReassignDepartures()
+    public void ReassignDepartures(Func<RunwayEnd, bool>? invalid = null, string why = "runway change", string whyDe = "Pistenwechsel")
     {
         foreach (var ac in Traffic.ToList())
         {
-            if (ac.IsArrival || ac.Collided || ac.Rwy is { Dep: true }) continue;
+            if (ac.IsArrival || ac.Collided || ac.Rwy == null) continue;
+            if (invalid == null ? ac.Rwy.Dep : !invalid(ac.Rwy)) continue;
             switch (ac.Phase)
             {
                 case Phase.AtStand:
                 case Phase.Pushback:
-                    ac.Rwy = DepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos) + MixedPenalty(e)).FirstOrDefault() ?? ac.Rwy;
+                    ac.Rwy = OpenDepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos) + MixedPenalty(e)).FirstOrDefault() ?? ac.Rwy;
                     if (ac.TaxiPlanned)
                     {
                         ac.TaxiPlanned = false; ac.PlannedOut = null; ac.Via.Clear();
-                        Sys($"{ac.Callsign}: vorgeplante Rollroute wegen Pistenwechsel verworfen.", MsgKind.Warning);
+                        Sys($"{ac.Callsign}: vorgeplante Rollroute wegen {whyDe} verworfen.", MsgKind.Warning);
                     }
                     break;
                 case Phase.ReadyTaxi:
                     {
-                        var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e) + QueuePenalty(x.e, ac)).FirstOrDefault();
+                        var best = OpenDepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e) + QueuePenalty(x.e, ac)).FirstOrDefault();
                         if (best.e != null) ac.Rwy = best.e;
                         break;
                     }
                 case Phase.TaxiOut when !ac.TakeoffClr && ac.Rwy != null && !ac.Rwy.Rwy.OnPavement(ac.Pos):
-                    if (!RerouteToNewRunway(ac)) Sys($"{ac.Callsign}: keine Rollroute zur neuen Startbahn – bitte manuell führen.", MsgKind.Warning);
+                    if (!RerouteToNewRunway(ac, why)) Sys($"{ac.Callsign}: keine Rollroute zur neuen Startbahn – bitte manuell führen.", MsgKind.Warning);
                     break;
             }
         }
@@ -290,11 +291,11 @@ public sealed partial class Simulation
     /// New runway and route for a taxiing departure, straight on or after a 180° turn. Metres along a runway count fivefold:
     /// a departure just short of the old runway must not backtrack along it (EHAM: 3.7 km down 18R, the new landing runway).
     /// </summary>
-    bool RerouteToNewRunway(Aircraft ac)
+    bool RerouteToNewRunway(Aircraft ac, string why = "runway change")
     {
         var (start, prev) = GraphStart(ac);
         (RunwayEnd e, GroundRoute r, bool turn, float cost)? best = null;
-        foreach (var e in DepEnds)
+        foreach (var e in OpenDepEnds)
         {
             foreach (bool turn in new[] { false, true })
             {
@@ -315,7 +316,7 @@ public sealed partial class Simulation
         string via = route.Via.Length > 0 ? $" via {route.Via}" : "";
         string sVia = route.Via.Length > 0 ? $" via {Phrase.Taxiways(route.Via)}" : "";
         string turn1 = turned ? "turn around, " : "", sTurn = turned ? "make a one eighty, " : "";
-        Atc(ac, $"runway change, {turn1}taxi to holding point runway {end.Ident}{via}", $"runway change, {sTurn}taxi to holding point {end.Spoken}{sVia}");
+        Atc(ac, $"{why}, {turn1}taxi to holding point runway {end.Ident}{via}", $"{why}, {sTurn}taxi to holding point {end.Spoken}{sVia}");
         Readback(ac, $"{(turned ? "Turning around, t" : "T")}axi to holding point runway {end.Ident}{via}", $"Taxi to holding point {end.Spoken}{sVia}");
         return true;
     }

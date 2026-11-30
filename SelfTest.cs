@@ -83,6 +83,9 @@ public static class SelfTest
         double fogAt = fi >= 0 && fi + 1 < args.Length ? double.Parse(args[fi + 1]) * 60 : -1;
         if (fogAt >= 0) sim.WeatherChanges = true;
         double lvpSec = 0;
+        // --birdstrike MIN / --debris MIN: the next departure / landing after MIN minutes gets the event (runway inspection test)
+        int bi = Array.IndexOf(args, "--birdstrike"), di = Array.IndexOf(args, "--debris");
+        double birdAt = bi >= 0 && bi + 1 < args.Length ? double.Parse(args[bi + 1]) * 60 : -1, debrisAt = di >= 0 && di + 1 < args.Length ? double.Parse(args[di + 1]) * 60 : -1;
         Console.WriteLine($"Wind {wx.Dir}/{wx.Spd}; active: {string.Join(",", L.AllEnds.Where(e => e.Use != RunwayUse.Off).Select(e => e.Ident + ":" + e.Use))}");
         Console.WriteLine($"Initial traffic {sim.Traffic.Count}");
 
@@ -149,6 +152,8 @@ public static class SelfTest
             if (shiftAt >= 0 && sim.T >= shiftAt) { shiftAt = -1; sim.NewTrend(shiftDir, shiftSpd, 6); }
             if (fogAt >= 0 && sim.T >= fogAt) { fogAt = -1; sim.StartFog(400, 30); }
             if (sim.Lvp) lvpSec += 0.5;
+            if (birdAt >= 0 && sim.T >= birdAt) { birdAt = -1; sim.ArmEvent(1); }
+            if (debrisAt >= 0 && sim.T >= debrisAt) { debrisAt = -1; sim.ArmEvent(2); }
             // the controller changes the runway direction one minute after the wind left the limits
             if (sim.WeatherChanges && sim.RunwayChangeAdvice() is { } adv)
             {
@@ -165,6 +170,11 @@ public static class SelfTest
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
+                // closed runway ahead (fire services, inspection, a MAYDAY landing in front): send the arrival around in time
+                if (ac.Phase == Phase.Final && ac.Rwy?.Rwy is { } fr && ac.Dist < 4f * Geo.Nm && ac.Emergency == Emergency.None &&
+                    (sim.RunwayClosedBy(fr) != null || sim.CheckOf(fr) is { Active: true } ||
+                     sim.Traffic.Any(o => o != ac && o.Emergency == Emergency.Mayday && o.Rwy?.Rwy == fr && (o.Phase == Phase.Landing || (o.Phase == Phase.Final && o.Dist < ac.Dist)))))
+                    Do(sim, ac, "Durchstarten");
                 // head-on standoff: the one with the shorter way into a side branch gives way
                 if (ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Blocker is { } gp && gp.Blocker == ac && gp.Phase is Phase.TaxiIn or Phase.TaxiOut &&
                     ac.GiveWayFor == null && gp.GiveWayFor == null && ac.BlockedSince >= 0 && sim.T - ac.BlockedSince > 60 &&
@@ -204,7 +214,7 @@ public static class SelfTest
                 // lined up and waiting: take-off as soon as the runway is free and the separation is met
                 if (ac.Phase == Phase.LinedUp && !ac.TakeoffClr && ac.Rwy?.Rwy is { } lr && sim.RunwayBlocker(lr, ac) == null && sim.RunwayAssigned(lr, ac) == null &&
                     !(sim.DepartureSeparation(ac, out double sepSince, out double sepNeed) && sepSince < sepNeed) &&
-                    sim.DependentConflict(ac, 50) == null && sim.OppositeArrival(ac.Rwy) == null &&
+                    sim.DependentConflict(ac, 50) == null && sim.OppositeArrival(ac.Rwy) == null && !sim.InspectionPending(lr) &&
                     !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == lr && o.Dist < (sim.Lvp ? 3.3f : 2.3f) * Geo.Nm))
                     Do(sim, ac, "Startfreigabe");
                 if (args.Contains("--plantest"))
@@ -244,9 +254,9 @@ public static class SelfTest
                             bool fin = sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r && o.Dist < (sim.Lvp ? 5f : 4f) * Geo.Nm) ||
                                        (r != null && ArrivalEta(sim, r) < 90 + toGo);
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
-                                rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : sim.OppositeArrival(ac.Rwy) != null ? "opposite" : "";
+                                rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : sim.OppositeArrival(ac.Rwy) != null ? "opposite" : r != null && sim.InspectionPending(r) ? "inspection" : "";
                             if (why == "") Do(sim, ac, "Startfreigabe");
-                            else if (r != null && ac.Blocker == null && OnlyRollingAhead(sim, ac, r) &&
+                            else if (r != null && ac.Blocker == null && !sim.InspectionPending(r) && sim.CheckOf(r) == null && OnlyRollingAhead(sim, ac, r) &&
                                      ArrivalEta(sim, r) > (sim.DepartureSeparation(ac, out double ss, out double sn) ? Math.Max(0, sn - ss) : 0) + 90)
                                 Do(sim, ac, "Aufrollen und warten");   // line up behind the departure that is rolling
                             else { auto[ac] = sim.T; depWhy[why] = depWhy.GetValueOrDefault(why) + 4; }

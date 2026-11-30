@@ -555,6 +555,37 @@ public sealed partial class TowerScreen
     }
 
     /// <summary>Fire engines around a MAYDAY aircraft standing on the runway, blue lights flashing.</summary>
+    /// <summary>Runway inspections: the runway tinted (amber while requested, red while closed) and the vehicle driving along it.</summary>
+    void DrawInspections()
+    {
+        float blink = (float)(Raylib.GetTime() % 0.8 < 0.4 ? 1 : 0);
+        foreach (var c in _sim.Checks)
+        {
+            var r = c.Rwy;
+            var n = new Vector2(-r.Dir.Y, r.Dir.X) * (r.Width / 2);
+            var col = c.Active ? Ui.Bad : Ui.Warn;
+            var a = W2S(r.P1 + n); var b = W2S(r.P2 + n); var d = W2S(r.P1 - n); var e = W2S(r.P2 - n);
+            var fill = Ui.Alpha(col, c.Active ? 0.22f : 0.12f);
+            Raylib.DrawTriangle(a, d, b, fill); Raylib.DrawTriangle(b, d, e, fill);
+            Raylib.DrawTriangle(a, b, d, fill); Raylib.DrawTriangle(b, e, d, fill);
+            Raylib.DrawLineEx(a, b, 1.5f, Ui.Alpha(col, 0.8f)); Raylib.DrawLineEx(d, e, 1.5f, Ui.Alpha(col, 0.8f));
+            if (!c.Active) continue;
+            // the vehicle: a small yellow car with a flashing amber beacon
+            var v = c.Vehicle;
+            var p = W2S(v.Pos);
+            var f = Geo.HeadingVec(v.Heading); var s = new Vector2(f.Y, -f.X);
+            float lm = MathF.Max(5f, 9f / _scale), wm = lm * 0.45f;
+            Vector2 Q(float x, float y) => W2S(v.Pos + s * x + f * y);
+            var c1 = Q(-wm / 2, lm / 2); var c2 = Q(wm / 2, lm / 2); var c3 = Q(wm / 2, -lm / 2); var c4 = Q(-wm / 2, -lm / 2);
+            var car = new Color(245, 196, 40, 255);
+            Raylib.DrawTriangle(c1, c3, c2, car); Raylib.DrawTriangle(c1, c4, c3, car);
+            Raylib.DrawTriangle(c1, c2, c3, car); Raylib.DrawTriangle(c1, c3, c4, car);
+            Raylib.DrawLineEx(c1, c2, 1, Color.Black); Raylib.DrawLineEx(c2, c3, 1, Color.Black); Raylib.DrawLineEx(c3, c4, 1, Color.Black); Raylib.DrawLineEx(c4, c1, 1, Color.Black);
+            if (blink > 0) { Raylib.DrawCircleV(p, 9, new Color(255, 150, 20, 60)); Raylib.DrawCircleV(p, 3, new Color(255, 160, 30, 255)); }
+            Ui.Badge("RUNWAY 1", p.X + 10, p.Y - 22, new Color(245, 196, 40, 255), new Color(8, 10, 14, 210), 10, 16, FontKind.MonoBold);
+        }
+    }
+
     void DrawFireServices()
     {
         bool blink = (int)(Raylib.GetTime() * 4) % 2 == 0;
@@ -579,6 +610,7 @@ public sealed partial class TowerScreen
     void DrawTraffic()
     {
         DrawStopbars();
+        DrawInspections();
         DrawFireServices();
         float pulse = Ui.Pulse(1.4f);
         // parked first, then ground, then airborne
@@ -844,6 +876,10 @@ public sealed partial class TowerScreen
         foreach (var rw in L.Runways)
             if (_sim.RunwayClosedBy(rw) is var (ea, left))
                 list.Add(new Alert(ea, $"Piste {rw.Name} gesperrt – Feuerwehr bei {ea.Callsign}", $"noch etwa {(int)left / 60}:{(int)left % 60:00} – Anflüge umplanen oder durchstarten lassen", true, -90));
+        foreach (var ck in _sim.Checks)
+            list.Add(ck.Active
+                ? new Alert(null, $"Piste {ck.Rwy.Name} gesperrt – Pistenkontrolle", $"{ck.Reason} · noch etwa {(int)ck.SecondsLeft / 60}:{(int)ck.SecondsLeft % 60:00} – Anflüge gehen auf andere Pisten", true, -88)
+                : new Alert(null, $"Pistenkontrolle {ck.Rwy.Name} angefordert", $"{ck.Reason} – keine Starts mehr freigeben, das Fahrzeug fährt auf, sobald die Piste frei ist", false, -70));
         foreach (var a in _sim.Traffic)
         {
             if (a.Phase == Phase.Final && a.Rwy != null)
@@ -1340,7 +1376,9 @@ public sealed partial class TowerScreen
         var occ = _sim.RunwayBlocker(e.Rwy, null);
         var asg = occ == null ? _sim.RunwayAssigned(e.Rwy, null!) : null;
         string left; Color c;
-        if (_sim.RunwayClosedBy(e.Rwy) is var (fa, _)) { left = $"GESPERRT  Feuerwehr {fa.Callsign}"; c = Ui.Bad; occ = fa; }
+        var chk = _sim.CheckOf(e.Rwy);
+        if (chk != null) { left = chk.Active ? $"GESPERRT  Kontrolle {(int)chk.SecondsLeft / 60}:{(int)chk.SecondsLeft % 60:00}" : "KONTROLLE ANGEFORDERT"; c = chk.Active ? Ui.Bad : Ui.Warn; occ = null; asg = null; }
+        else if (_sim.RunwayClosedBy(e.Rwy) is var (fa, _)) { left = $"GESPERRT  Feuerwehr {fa.Callsign}"; c = Ui.Bad; occ = fa; }
         else if (occ != null) { left = $"BELEGT  {occ.Callsign}"; c = Ui.Bad; }
         else if (asg != null) { left = $"FREIGABE  {asg.Callsign}"; c = Ui.Warn; }
         else { left = "FREI"; c = Ui.Good; }

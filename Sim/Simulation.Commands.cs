@@ -514,6 +514,7 @@ public sealed partial class Simulation
     {
         var r = h.Rwy;
         var cross = ac.Route?.PointAt(h.S) ?? ac.Pos;
+        if (CheckOf(r) is { Active: true } chk) return chk.Vehicle;   // inspection vehicle on the runway
         foreach (var o in Traffic)
         {
             if (o == ac || o.Rwy?.Rwy != r) continue;
@@ -566,7 +567,8 @@ public sealed partial class Simulation
         var arr = ArrivalWithin(ac.Rwy!.Rwy, Lvp ? 2f : 1.0f);
         var other = RunwayAssigned(ac.Rwy.Rwy, ac);
         var through = RollingThrough(ac);
-        if (through != null) Penalty(40, $"Line-up vor {through.Callsign} im Startlauf", ac, "Line-up vor startendem Verkehr");
+        if (CheckOf(ac.Rwy.Rwy) is { Active: true }) Penalty(40, $"Line-up auf {ac.Rwy.Rwy.Name} während der Pistenkontrolle", ac, "Line-up auf belegte Piste");
+        else if (through != null) Penalty(40, $"Line-up vor {through.Callsign} im Startlauf", ac, "Line-up vor startendem Verkehr");
         else if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac, "Line-up auf belegte Piste");
         else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter {(Lvp ? 2 : 1)} NM ist", ac, "Line-up vor Anflug");
         Atc(ac, $"runway {ac.Rwy.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
@@ -585,6 +587,7 @@ public sealed partial class Simulation
         var arr = ArrivalWithin(r, Lvp ? 3f : 2.0f);
         var other = RunwayAssigned(r, ac);
         if (other != null && blocker == null) blocker = other;
+        if (blocker == null && CheckOf(r) is { Active: true } ck) blocker = ck.Vehicle;
         if (blocker != null) Penalty(50, $"Startfreigabe bei belegter Piste ({blocker.Callsign})", ac, "Startfreigabe bei belegter Piste");
         else if (arr != null) Penalty(40, $"Startfreigabe obwohl {arr.Callsign} unter {(Lvp ? 3 : 2)} NM im Anflug ist", ac, "Startfreigabe vor Anflug");
         else if (OppositeArrival(ac.Rwy) is { } opp) Penalty(50, $"Start gegen die Landerichtung: {opp.Callsign} im Anflug auf {opp.Rwy!.Ident}", ac, "Start gegen Landerichtung");

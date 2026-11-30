@@ -304,6 +304,7 @@ public sealed partial class Simulation
         if (Log.Count > 400) Log.RemoveRange(0, 100);
 
         if (WeatherChanges) WeatherTick();
+        RunwayEventTick(dt);
         Spawner();
         TrackRequests();
         BuildUpcoming();
@@ -426,6 +427,12 @@ public sealed partial class Simulation
     public double? SinceTakeoff(Runway r) => _lastTakeoff.TryGetValue(r, out var l) ? T - l.t : null;
 
     public Aircraft? RunwayBlocker(Runway r, Aircraft? except)
+    {
+        foreach (var c in Checks) if (c.Active && c.Rwy == r && c.Vehicle != except) return c.Vehicle;   // inspection vehicle
+        return TrafficOnRunway(r, except);
+    }
+
+    Aircraft? TrafficOnRunway(Runway r, Aircraft? except)
     {
         foreach (var o in Traffic)
         {
@@ -616,6 +623,7 @@ public sealed partial class Simulation
             Landings++;
             Bonus(10, "Landung");
             if (ac.Emergency != Emergency.None) Bonus(30, "Notfall sicher abgewickelt");
+            MaybeDebris(ac);
             string via = ac.Exit?.Name is { Length: > 0 } n ? n : "";
             if (ac.TaxiInClr)
             {
@@ -938,7 +946,7 @@ public sealed partial class Simulation
         {
             ac.Timer = 0;
             // the crew expects the departure runway with the shortest taxi
-            var best = DepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e) + QueuePenalty(x.e, ac)).FirstOrDefault();
+            var best = OpenDepEnds.Select(e => (e, r: PlanToRunway(ac, e))).Where(x => x.r != null).OrderBy(x => x.r!.Length + MixedPenalty(x.e) + QueuePenalty(x.e, ac)).FirstOrDefault();
             if (best.e != null) ac.Rwy = best.e;
             Pilot(ac, $"{ac.Callsign}, ready for taxi", $"{ac.Spoken}, ready for taxi", 0);
             ac.Ask(Req.Taxi, T);
@@ -1167,6 +1175,7 @@ public sealed partial class Simulation
             ac.Phase = Phase.Airborne;
             ac.Alt = 1;
             ac.ClearRequest();
+            MaybeBirdStrike(ac);
         }
     }
 

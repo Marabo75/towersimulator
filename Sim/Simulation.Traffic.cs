@@ -154,6 +154,7 @@ public sealed partial class Simulation
         // landing-only runways first; a mixed runway takes arrivals only when they have no gap
         // (EHAM 18L got more landings than 18R, and its departures queued behind them)
         var ends = ArrEnds.OrderBy(e => e.Use == RunwayUse.Both ? 1 : 0).ThenBy(_ => Rng.Next()).ToList();
+        ends.RemoveAll(e => ArrivalsBlocked(e.Rwy));   // approach sends nobody to a runway under inspection or behind a MAYDAY
         if (ends.Count == 0) return false;
         var ac = reuse ?? CreateFlight(true);
         float dist = (distNm ?? SpawnDistNm + (float)Rng.NextDouble() * 0.6f) * Geo.Nm;
@@ -265,7 +266,7 @@ public sealed partial class Simulation
         ac.Route = null; ac.Via.Clear(); ac.HoldPos = false; ac.Speed = 0; ac.Alt = 0;
         ac.ClearRequest();
         if (ac.Stand != null) { ac.Pos = ac.Stand.P; ac.Heading = ac.Stand.Heading; ac.AtNode = ac.Stand.Node; ac.BehindNode = -1; }
-        ac.Rwy = DepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos) + MixedPenalty(e)).FirstOrDefault();
+        ac.Rwy = OpenDepEnds.OrderBy(e => Vector2.Distance(e.Start, ac.Pos) + MixedPenalty(e)).FirstOrDefault();
         ac.Timer = callAt;
     }
 

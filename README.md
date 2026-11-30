@@ -112,6 +112,16 @@ Piste stehen, bis die Feuerwehr fertig ist – die Piste ist dann einige Minuten
 Alarmkarte mit Restzeit), nachfolgende Anflüge müssen umgeplant werden oder durchstarten. Sicher abgewickelte Notfälle
 bringen 30 Bonuspunkte, ein Durchstarten des Notfalls kostet 30.
 
+**Vogelschlag und Pistenkontrolle** (mit der Option „Notfälle“, etwa alle 45–90 Minuten): Ein Abflug meldet kurz nach
+dem Abheben einen Vogelschlag (PAN PAN) und kehrt zur Landung zurück, oder ein gelandetes Flugzeug meldet Fremdkörper
+auf der Bahn. Die Piste muss dann kontrolliert werden:
+- Abflüge zu dieser Piste werden auf eine andere Startbahn umgeleitet („due to runway inspection, taxi to …“), neue
+  Anflüge kommen auf andere Pisten.
+- Das Kontrollfahrzeug **RUNWAY 1** fährt auf, sobald die Piste frei ist und kein Anflug mehr darauf unterwegs ist,
+  fährt sie mit Rundumleuchte ab und meldet sie wieder frei. Solange ist die Piste gesperrt (rot markiert, Pistenstatus
+  mit Restzeit, Alarmkarte); Start-, Line-up- und Kreuzungsfreigaben darauf kosten Punkte.
+- Auch bei einem MAYDAY schickt die Anflugkontrolle keine neuen Anflüge mehr auf die Piste, auf der er stehen bleiben wird.
+
 **Winddrehung und Pistenwechsel** (Option „Wetterwechsel“ auf der Weltkarte): Der Wind dreht während der Schicht langsam, und
 ab und zu zieht eine Front durch, die ihn innerhalb von etwa 10 Minuten um 70–150° dreht (Funkmeldung, Kopfzeile
 „Wind · Front“). Bei jeder deutlichen Änderung gibt es eine neue ATIS-Information. Gerät eine aktive Piste außerhalb der
@@ -183,7 +193,7 @@ dotnet run -- --selftest EDDF none 120
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
 Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
-`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen.
+`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen, `--birdstrike 10` / `--debris 10` lösen nach 10 Minuten einen Vogelschlag / eine Fremdkörpermeldung aus.
 
 ## Projektstruktur
 

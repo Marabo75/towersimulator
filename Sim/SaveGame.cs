@@ -37,6 +37,8 @@ public sealed class SaveGame
     public ShiftStats Stats = new();
     public bool EventsEnabled; public double NextEvent = -1;
     public bool WeatherChanges; public float[] Wind = Array.Empty<float>(); public double NextTrend; public bool Front; public string WindTrend = ""; public int RunwayChanges; public float[] Sky = Array.Empty<float>();
+    public List<CheckDto> Checks = new(); public double NextRwyEvent = -1; public int ArmedEvent;
+    public sealed class CheckDto { public string Rwy = "", Reason = ""; public double RequestedAt; public bool Active; public float Along, X, Y; }
 
     public sealed class WxDto
     {
@@ -125,6 +127,8 @@ public sealed partial class Simulation
         };
         g.Stats = Stats; g.EventsEnabled = EventsEnabled; g.NextEvent = _nextEvent;
         g.WeatherChanges = WeatherChanges; g.NextTrend = _nextTrend; g.Front = _front; g.WindTrend = WindTrend; g.RunwayChanges = RunwayChanges;
+        g.NextRwyEvent = _nextRwyEvent; g.ArmedEvent = _armedEvent;
+        foreach (var c in Checks) g.Checks.Add(new SaveGame.CheckDto { Rwy = c.Rwy.Name, Reason = c.Reason, RequestedAt = c.RequestedAt, Active = c.Active, Along = c.Along, X = c.Vehicle.Pos.X, Y = c.Vehicle.Pos.Y });
         if (!float.IsNaN(_wDir)) g.Wind = new[] { _wDir, _wSpd, _tDir, _tSpd, _rDir, _rSpd, _pubDir, _pubSpd, (float)Math.Min(T - _pubT, 1e6) };
         if (!float.IsNaN(_vis)) g.Sky = new[] { _vis, _visT, _ceil, _ceilT, _rVis, _rCeil, (float)Math.Max(-1, _fogEnd - T), _pubVis, _pubCeil, _rain ? 1 : 0 };
         foreach (var (ei, p) in L.Splits) g.Splits.Add(new[] { ei, p.X, p.Y });
@@ -191,6 +195,13 @@ public sealed partial class Simulation
         _nextArr = g.NextArr; _nextDep = g.NextDep; _nextId = g.NextId;
         Stats = g.Stats ?? new ShiftStats(); EventsEnabled = g.EventsEnabled; _nextEvent = g.NextEvent;
         WeatherChanges = g.WeatherChanges; _nextTrend = g.NextTrend; _front = g.Front; WindTrend = g.WindTrend ?? ""; RunwayChanges = g.RunwayChanges;
+        _nextRwyEvent = g.NextRwyEvent; _armedEvent = g.ArmedEvent;
+        foreach (var cd in g.Checks ?? new())
+            if (L.Runways.FirstOrDefault(x => x.Name == cd.Rwy) is { } crw)
+            {
+                RequestInspectionSilent(crw, cd.Reason, cd.RequestedAt);
+                var ck = Checks[^1]; ck.Active = cd.Active; ck.Along = cd.Along; ck.Vehicle.Pos = new Vector2(cd.X, cd.Y); ck.Vehicle.Heading = crw.E1.Heading;
+            }
         if (g.Wind is { Length: 9 } w) { _wDir = w[0]; _wSpd = w[1]; _tDir = w[2]; _tSpd = w[3]; _rDir = w[4]; _rSpd = w[5]; _pubDir = (int)w[6]; _pubSpd = (int)w[7]; _pubT = T - Math.Min(w[8], 1e6f); }
         if (g.Sky is { Length: 10 } k) { _vis = k[0]; _visT = k[1]; _ceil = k[2]; _ceilT = k[3]; _rVis = k[4]; _rCeil = k[5]; _fogEnd = k[6] < 0 ? -1 : T + k[6]; _pubVis = (int)k[7]; _pubCeil = (int)k[8]; _rain = k[9] > 0; }
         foreach (var c in g.UsedCallsigns) _usedCallsigns.Add(c);

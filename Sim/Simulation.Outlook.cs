@@ -20,6 +20,7 @@ public sealed partial class Simulation
         var r = e.Rwy;
         double w = 0; string why = "";
         void Need(double s, string reason) { if (s > w + 0.5) { w = s; why = reason; } }
+        if (CheckOf(r) is { } ck) Need(ck.SecondsLeft + (ck.Active ? 0 : 60), ck.Active ? "Pistenkontrolle" : "Pistenkontrolle angefordert");
 
         if (DepartureSeparation(ac, out double since, out double need) && since < need)
             Need(need - since, ac.Type.Wake < Wake.H && need > 60 ? "Wirbelschleppe" : "Staffelung");
@@ -60,7 +61,8 @@ public sealed partial class Simulation
         void Need(double s, string reason) { if (s > w + 0.5) { w = s; why = reason; } }
 
         if (CrossingConflict(ac, h) is { } c)
-            Need(c.Phase == Phase.TakeoffRoll ? 25 : c.Phase == Phase.Landing ? 35 : 60, c.Phase == Phase.Landing ? $"Landung {c.Callsign}" : $"Start {c.Callsign}");
+            Need(c.Type == VehicleType ? CheckOf(r)!.SecondsLeft : c.Phase == Phase.TakeoffRoll ? 25 : c.Phase == Phase.Landing ? 35 : 60,
+                 c.Type == VehicleType ? "Pistenkontrolle" : c.Phase == Phase.Landing ? $"Landung {c.Callsign}" : $"Start {c.Callsign}");
 
         // time until the tail has left the runway pavement on the far side, plus the reaction to the clearance
         float speed = Lvp ? 5.2f : 7.5f;
