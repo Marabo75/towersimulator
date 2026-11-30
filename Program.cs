@@ -45,6 +45,7 @@ public static class Program
         Ui.Init();
         if (ArgVal(args, "--make-icon") is string icoPath) { Logo.WriteIco(icoPath, 16, 24, 32, 48, 64, 128, 256); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--make-wizard") is string wizDir) { Logo.WriteWizardImages(wizDir); Raylib.CloseWindow(); return; }
+        if (ArgVal(args, "--art-sheet") is string artPath) { Raylib.BeginDrawing(); AircraftArt.ExportSheet(artPath); Raylib.EndDrawing(); Raylib.CloseWindow(); return; }
         { var icon = Logo.Render(64); Raylib.SetWindowIcon(icon); Raylib.UnloadImage(icon); }
         Raylib.SetWindowTitle($"TowerSim {Ui.Version}");
         using var voice = new VoiceOutput();

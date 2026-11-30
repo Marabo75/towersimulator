@@ -4,145 +4,331 @@ using Raylib_cs;
 namespace TowerSim;
 
 /// <summary>
-/// Top-down aircraft drawing from the type's real proportions: fuselage with nose and tail cone, swept wings with a
-/// trailing-edge kink, tailplane and fin, and the engines where the type has them (under the wings, at the rear
-/// fuselage, propellers on the wings or the nose, the MD-11's centre engine). Navigation, beacon and strobe lights
-/// at closer zoom.
+/// Aircraft seen from above. Each type is rendered once into a high-resolution sprite from its real proportions, with
+/// a real livery look: white fuselage shaded like a cylinder, grey wings with darker flaps, nacelles with dark intakes
+/// and exhausts, windscreen, fin, thin dark outline. Mipmaps and trilinear filtering keep it smooth at every zoom. On
+/// the map the sprite is turned to the heading; the controller's colour code is a coloured rim around the aircraft.
+/// Propellers, navigation lights, beacon and strobes are drawn live on top.
 /// </summary>
 public static class AircraftArt
 {
-    /// <summary>Draws the aircraft. <paramref name="map"/> turns local metres (x right, y forward) into screen points.</summary>
-    /// <param name="solid">one colour for everything (shadow, outline)</param>
-    /// <param name="pxPerM">screen pixels per metre (details only when big enough)</param>
-    public static void Draw(AircraftType t, Func<Vector2, Vector2> map, float k, Color col, bool solid, float pxPerM, Phase phase, double time, bool moving)
+    sealed class Sprite { public RenderTexture2D Paint, Mask; public float Ppm; public int W, H; }
+    static readonly Dictionary<string, Sprite> Cache = new();
+    const int MaxPx = 420;
+
+    /// <summary>Renders the sprites of these types if they are new. Call outside of scissor mode.</summary>
+    public static void Ensure(IEnumerable<AircraftType> types)
     {
-        float L = t.LengthM * k, S = t.SpanM * k;
-        var (mount, engines) = AircraftDb.EnginesOf(t);
-        bool small = t.LengthM < 16, prop = !t.Jet;
-        float hw = L * (small ? 0.075f : prop ? 0.055f : 0.05f);
+        foreach (var t in types)
+            if (!Cache.ContainsKey(t.Icao)) Cache[t.Icao] = Render(t);
+    }
 
-        Color body = solid ? col : Ui.Lerp(col, Color.White, 0.22f);
-        Color wing = solid ? col : Ui.Lerp(col, Color.Black, 0.12f);
-        Color eng = solid ? col : Ui.Lerp(col, Color.Black, 0.55f);
-        Color fin = solid ? col : Ui.Lerp(col, Color.Black, 0.35f);
+    /// <summary>All types side by side on one image (test aid, --art-sheet path).</summary>
+    public static void ExportSheet(string path)
+    {
+        var types = AircraftDb.Types.Values.OrderByDescending(t => t.SpanM).ToList();
+        Ensure(types);
+        const int cell = 150, cols = 12;
+        int rows = (types.Count + cols - 1) / cols;
+        var rt = Raylib.LoadRenderTexture(cell * cols, cell * rows);
+        Raylib.BeginTextureMode(rt);
+        Raylib.ClearBackground(new Color(52, 56, 64, 255));
+        for (int i = 0; i < types.Count; i++)
+        {
+            var t = types[i];
+            var c = new Vector2((i % cols + 0.5f) * cell, (i / cols + 0.5f) * cell - 6);
+            float ppx = (cell - 34) / MathF.Max(t.SpanM, t.LengthM);
+            DrawShadow(t, c + new Vector2(3, 4), 0, ppx, new Color(0, 0, 0, 90));
+            DrawBody(t, c, 0, ppx, new Color(90, 200, 140, 255));
+            Ui.Text(t.Icao, c.X - cell / 2 + 6, c.Y + cell / 2 - 14, 12, Ui.Text1, FontKind.MonoBold);
+        }
+        Raylib.EndTextureMode();
+        var img = Raylib.LoadImageFromTexture(rt.Texture);
+        Raylib.ImageFlipVertical(ref img);
+        Raylib.ExportImage(img, path);
+        Raylib.UnloadImage(img);
+        Raylib.UnloadRenderTexture(rt);
+    }
 
-        // ---------------- wings
-        float yR, cR, sweep, taper;
-        if (mount == EngineMount.NoseProp) { yR = L * 0.16f; cR = L * 0.17f; sweep = 0; taper = 0.75f; }
-        else if (prop) { yR = L * 0.10f; cR = L * 0.10f; sweep = 2; taper = 0.6f; }
-        else if (mount == EngineMount.Rear) { yR = L * 0.04f; cR = L * 0.17f; sweep = 26; taper = 0.32f; }
-        else { yR = L * 0.10f; cR = L * 0.18f; sweep = t.Wake >= Wake.H ? 31 : 26; taper = 0.27f; }
-        float tan = MathF.Tan(sweep * MathF.PI / 180);
-        float semi = S / 2;
-        float LE(float x) => yR - (x - hw) * tan;
-        float xk = hw + 0.34f * (semi - hw);
-        float cT = cR * taper;
-        float cK = cR + (cT - cR) * 0.34f * (prop ? 1 : 0.55f);   // jets: deep inner chord up to the kink
+    // ------------------------------------------------------------------ drawing on the map
+
+    /// <summary>Shadow of the aircraft at screen point <paramref name="p"/> (<paramref name="ppx"/> = screen px per metre).</summary>
+    public static void DrawShadow(AircraftType t, Vector2 p, float heading, float ppx, Color col)
+    {
+        if (!Cache.TryGetValue(t.Icao, out var s)) return;
+        Blit(s.Mask.Texture, s, p, heading, ppx, col);
+    }
+
+    /// <summary>The aircraft with a rim in the status colour.</summary>
+    public static void DrawBody(AircraftType t, Vector2 p, float heading, float ppx, Color rim)
+    {
+        if (!Cache.TryGetValue(t.Icao, out var s)) return;
+        float o = Math.Clamp(ppx * 0.55f, 1.3f, 2.4f);
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * MathF.PI / 4;
+            Blit(s.Mask.Texture, s, p + new Vector2(MathF.Cos(a), MathF.Sin(a)) * o, heading, ppx, rim);
+        }
+        // small on screen: tint towards the status colour so the colour code stays readable in the overview
+        float lenPx = s.H / s.Ppm * ppx;
+        float mix = Math.Clamp((34 - lenPx) / 26f, 0, 0.7f);
+        Blit(s.Paint.Texture, s, p, heading, ppx, Ui.Lerp(Color.White, rim, mix));
+    }
+
+    static void Blit(Texture2D tex, Sprite s, Vector2 p, float heading, float ppx, Color tint)
+    {
+        float k = ppx / s.Ppm;
+        var dst = new Rectangle(p.X, p.Y, s.W * k, s.H * k);
+        Raylib.DrawTexturePro(tex, new Rectangle(0, 0, s.W, -s.H), dst, new Vector2(dst.Width / 2, dst.Height / 2), heading, tint);
+    }
+
+    /// <summary>Live parts on top of the sprite: turning propellers and the lights. <paramref name="map"/> turns local metres (x right, y forward) into screen points.</summary>
+    public static void DrawOverlay(AircraftType t, Func<Vector2, Vector2> map, float k, float ppx, Phase phase, double time, bool moving)
+    {
+        var g = Geo(t, k);
+        bool running = phase is not (Phase.Parked or Phase.AtStand);
+        foreach (var (hub, r) in g.Props) Propeller(map, hub, r, running || moving, time, ppx);
+        if (ppx * g.L < 30) return;
+        float lr = MathF.Max(1.3f, MathF.Min(2.6f, ppx * 0.4f));
+        var tipL = new Vector2(-g.Semi, g.TipY); var tipR = new Vector2(g.Semi, g.TipY);
+        Glow(map(tipL), lr, new Color(255, 50, 50, 255));
+        Glow(map(tipR), lr, new Color(40, 255, 110, 255));
+        Glow(map(new Vector2(0, -g.L * 0.5f)), lr * 0.8f, new Color(245, 245, 245, 255));
+        if (running && (time * 1.1) % 1.0 < 0.16) Glow(map(new Vector2(0, -g.L * 0.06f)), lr * 1.3f, new Color(255, 30, 30, 255));   // beacon
+        bool strobes = phase is Phase.LinedUp or Phase.TakeoffRoll or Phase.Landing or Phase.Final or Phase.Airborne or Phase.GoAround;
+        if (strobes && time % 1.0 < 0.06) { Glow(map(tipL), lr * 1.9f, Color.White); Glow(map(tipR), lr * 1.9f, Color.White); }
+    }
+
+    static void Glow(Vector2 p, float r, Color c)
+    {
+        Raylib.DrawCircleV(p, r * 2.4f, new Color((int)c.R, (int)c.G, (int)c.B, 45));
+        Raylib.DrawCircleV(p, r, c);
+    }
+
+    static void Propeller(Func<Vector2, Vector2> map, Vector2 hub, float r, bool turning, double time, float ppx)
+    {
+        var a = map(hub + new Vector2(-r, 0)); var b = map(hub + new Vector2(r, 0));
+        float w = MathF.Max(1, ppx * 0.3f);
+        if (turning)
+        {
+            Raylib.DrawLineEx(a, b, w * 2.4f, new Color(215, 220, 228, 60));
+            float ph = (float)(time * 7 % 1);
+            Raylib.DrawLineEx(Vector2.Lerp(a, b, ph * 0.5f), Vector2.Lerp(a, b, 0.5f + ph * 0.5f), w, new Color(35, 38, 44, 150));
+        }
+        else Raylib.DrawLineEx(a, b, w, new Color(35, 38, 44, 230));
+    }
+
+    // ------------------------------------------------------------------ geometry
+
+    /// <summary>Key dimensions in metres (x right, y forward, origin at the centre of the length).</summary>
+    sealed class Shape
+    {
+        public float L, S, Semi, Hw, YR, CR, CT, Tan, Xk, CK, TipY;
+        public EngineMount Mount; public int Engines; public bool Prop, Small;
+        public float LE(float x) => YR - (x - Hw) * Tan;
+        public List<(Vector2 hub, float r)> Props = new();
+    }
+
+    static Shape Geo(AircraftType t, float k)
+    {
+        var g = new Shape { L = t.LengthM * k, S = t.SpanM * k };
+        (g.Mount, g.Engines) = AircraftDb.EnginesOf(t);
+        g.Prop = !t.Jet; g.Small = t.LengthM < 16;
+        g.Semi = g.S / 2;
+        g.Hw = g.L * (g.Small ? 0.07f : g.Prop ? 0.052f : 0.048f);
+        float sweep, taper;
+        if (g.Mount == EngineMount.NoseProp) { g.YR = g.L * 0.14f; g.CR = g.L * 0.17f; sweep = 0; taper = 0.72f; }
+        else if (g.Prop) { g.YR = g.L * 0.09f; g.CR = g.L * 0.095f; sweep = 1; taper = 0.6f; }
+        else if (g.Mount == EngineMount.Rear) { g.YR = g.L * 0.03f; g.CR = g.L * 0.16f; sweep = 27; taper = 0.33f; }
+        else { g.YR = g.L * 0.11f; g.CR = g.L * 0.19f; sweep = t.Wake >= Wake.H ? 31 : 26; taper = 0.24f; }
+        g.Tan = MathF.Tan(sweep * MathF.PI / 180);
+        g.Xk = g.Hw + 0.34f * (g.Semi - g.Hw);
+        g.CT = g.CR * taper;
+        g.CK = g.CR + (g.CT - g.CR) * 0.34f * (g.Prop ? 1 : 0.5f);
+        g.TipY = g.LE(g.Semi) - g.CT * 0.5f;
+        float nl = g.L * 0.30f;
+        if (g.Mount == EngineMount.WingProp)
+            foreach (int s in new[] { -1, 1 })
+            {
+                float x = s * (g.Hw + 0.30f * (g.Semi - g.Hw));
+                g.Props.Add((new Vector2(x, g.YR - g.CR * 0.35f + nl / 2 + 0.15f * k), g.S * 0.073f));
+            }
+        if (g.Mount == EngineMount.NoseProp) g.Props.Add((new Vector2(0, g.L / 2 + 0.12f * k), g.S * 0.085f));
+        return g;
+    }
+
+    // ------------------------------------------------------------------ sprite rendering
+
+    static Sprite Render(AircraftType t)
+    {
+        float ext = MathF.Max(t.SpanM, t.LengthM * 1.08f);
+        float ppm = MathF.Min(14, (MaxPx - 12) / ext);
+        int w = (int)MathF.Ceiling(t.SpanM * ppm) + 12, h = (int)MathF.Ceiling(t.LengthM * 1.08f * ppm) + 12;
+        var c = new Vector2(w / 2f, h / 2f);
+        var g = Geo(t, 1);
+        var s = new Sprite { Ppm = ppm, W = w, H = h, Mask = Raylib.LoadRenderTexture(w, h), Paint = Raylib.LoadRenderTexture(w, h) };
+
+        Raylib.BeginTextureMode(s.Mask);
+        Raylib.ClearBackground(new Color(0, 0, 0, 0));
+        Paint(g, v => c + new Vector2(v.X, -v.Y) * ppm, ppm, Color.White);
+        Raylib.EndTextureMode();
+
+        Raylib.BeginTextureMode(s.Paint);
+        Raylib.ClearBackground(new Color(0, 0, 0, 0));
+        var outline = new Color(52, 58, 68, 255);
+        float o = MathF.Max(1.2f, ppm * 0.09f);
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * MathF.PI / 4;
+            var off = new Vector2(MathF.Cos(a), MathF.Sin(a)) * o;
+            Paint(g, v => c + off + new Vector2(v.X, -v.Y) * ppm, ppm, outline);
+        }
+        Paint(g, v => c + new Vector2(v.X, -v.Y) * ppm, ppm, null);
+        Raylib.EndTextureMode();
+
+        // smooth at every zoom: mipmaps with trilinear filtering
+        var pt = s.Paint.Texture; Raylib.GenTextureMipmaps(ref pt); Raylib.SetTextureFilter(pt, TextureFilter.Trilinear); s.Paint.Texture = pt;
+        var mt = s.Mask.Texture; Raylib.GenTextureMipmaps(ref mt); Raylib.SetTextureFilter(mt, TextureFilter.Trilinear); s.Mask.Texture = mt;
+        return s;
+    }
+
+    static readonly Color Body = new(240, 242, 246, 255), BodyEdge = new(196, 202, 212, 255), BodyTop = new(252, 252, 254, 255);
+    static readonly Color Wing = new(204, 209, 217, 255), Flap = new(178, 184, 195, 255), WingLE = new(226, 230, 236, 255);
+    static readonly Color Nacelle = new(168, 173, 182, 255), NacelleTop = new(198, 202, 210, 255), Intake = new(38, 42, 50, 255), Exhaust = new(96, 100, 108, 255);
+    static readonly Color Glass = new(36, 46, 66, 255), FinCol = new(214, 219, 227, 255);
+
+    /// <summary>Draws the aircraft in local metres; with <paramref name="solid"/> everything in one colour (outline, mask).</summary>
+    static void Paint(Shape g, Func<Vector2, Vector2> m, float ppm, Color? solid)
+    {
+        Color C(Color c) => solid ?? c;
+        float L = g.L, hw = g.Hw;
+
+        // wings: inner and outer panel, flaps along the trailing edge, a light leading edge
         foreach (int s in new[] { -1, 1 })
         {
-            Vector2 W(float x, float y) => map(new Vector2(s * x, y));
-            Quad(W(hw, LE(hw)), W(xk, LE(xk)), W(xk, LE(xk) - cK), W(hw, LE(hw) - cR), wing);
-            Quad(W(xk, LE(xk)), W(semi, LE(semi)), W(semi, LE(semi) - cT), W(xk, LE(xk) - cK), wing);
+            Vector2 W(float x, float y) => m(new Vector2(s * x, y));
+            float xr = hw * 0.6f;
+            Quad(W(xr, g.LE(hw) + g.CR * 0.04f), W(g.Xk, g.LE(g.Xk)), W(g.Xk, g.LE(g.Xk) - g.CK), W(xr, g.LE(hw) - g.CR), C(Wing));
+            Quad(W(g.Xk, g.LE(g.Xk)), W(g.Semi, g.LE(g.Semi)), W(g.Semi, g.LE(g.Semi) - g.CT), W(g.Xk, g.LE(g.Xk) - g.CK), C(Wing));
+            if (solid == null)
+            {
+                float f = 0.24f;
+                Quad(W(xr, g.LE(hw) - g.CR * (1 - f)), W(g.Xk, g.LE(g.Xk) - g.CK * (1 - f)), W(g.Xk, g.LE(g.Xk) - g.CK), W(xr, g.LE(hw) - g.CR), Flap);
+                float xo = g.Semi * 0.92f, cO = g.CK + (g.CT - g.CK) * (xo - g.Xk) / MathF.Max(0.01f, g.Semi - g.Xk);
+                Quad(W(g.Xk, g.LE(g.Xk) - g.CK * (1 - f)), W(xo, g.LE(xo) - cO * (1 - f)), W(xo, g.LE(xo) - cO), W(g.Xk, g.LE(g.Xk) - g.CK), Flap);
+                Raylib.DrawLineEx(W(xr, g.LE(hw) + g.CR * 0.04f - 0.15f), W(g.Semi, g.LE(g.Semi) - 0.15f), MathF.Max(1, ppm * 0.18f), WingLE);
+            }
         }
 
-        // ---------------- tailplane
-        float hsY = mount == EngineMount.Rear ? -L * 0.40f : prop ? -L * 0.37f : -L * 0.35f;
-        float hsSemi = S * (prop ? 0.14f : 0.175f), hsC = L * (small ? 0.13f : 0.10f), hsTan = MathF.Tan((prop ? 5 : 32) * MathF.PI / 180);
+        // tailplane
+        float hsY = g.Mount == EngineMount.Rear ? -L * 0.40f : g.Prop ? -L * 0.37f : -L * 0.35f;
+        float hsSemi = g.S * (g.Prop ? 0.14f : 0.17f), hsC = L * (g.Small ? 0.13f : 0.105f), hsTan = MathF.Tan((g.Prop ? 6 : 33) * MathF.PI / 180);
         foreach (int s in new[] { -1, 1 })
         {
-            Vector2 H(float x, float y) => map(new Vector2(s * x, y));
+            Vector2 H(float x, float y) => m(new Vector2(s * x, y));
             float tipLE = hsY - (hsSemi - hw * 0.5f) * hsTan;
-            Quad(H(hw * 0.5f, hsY), H(hsSemi, tipLE), H(hsSemi, tipLE - hsC * 0.45f), H(hw * 0.5f, hsY - hsC), wing);
+            Quad(H(hw * 0.4f, hsY), H(hsSemi, tipLE), H(hsSemi, tipLE - hsC * 0.42f), H(hw * 0.4f, hsY - hsC), C(Wing));
+            if (solid == null) Quad(H(hw * 0.4f, hsY - hsC * 0.7f), H(hsSemi * 0.95f, tipLE - hsC * 0.32f), H(hsSemi * 0.95f, tipLE - hsC * 0.42f), H(hw * 0.4f, hsY - hsC), Flap);
         }
 
-        // ---------------- engines under the wings (drawn before the fuselage so the pylons disappear under it)
-        float nr = L * (prop ? 0.028f : 0.029f), nl = L * (prop ? 0.30f : 0.14f);
-        if (mount is EngineMount.Wing or EngineMount.WingAndTail)
+        // engines under the wings (before the fuselage: pylons vanish under it)
+        float nr = L * (g.Prop ? 0.028f : 0.029f), nl = L * (g.Prop ? 0.30f : 0.14f);
+        if (g.Mount is EngineMount.Wing or EngineMount.WingAndTail)
         {
-            float[] at = engines == 4 ? new[] { 0.36f, 0.64f } : new[] { 0.34f };
+            float[] at = g.Engines == 4 ? new[] { 0.36f, 0.64f } : new[] { 0.34f };
             foreach (float f in at)
                 foreach (int s in new[] { -1, 1 })
                 {
-                    float x = s * (hw + f * (semi - hw));
-                    float cy = LE(MathF.Abs(x)) + nl * 0.30f;   // most of the nacelle hangs ahead of the leading edge
-                    Capsule(map, new Vector2(x, cy), nl, nr, eng);
-                    if (!solid && pxPerM * nr > 1.4f) Intake(map, new Vector2(x, cy + nl / 2), nr, Ui.Lerp(eng, Color.Black, 0.5f));
+                    float x = s * (hw + f * (g.Semi - hw));
+                    Engine(m, new Vector2(x, g.LE(MathF.Abs(x)) + nl * 0.30f), nl, nr, solid);
                 }
         }
-        if (mount == EngineMount.WingProp)
+        if (g.Mount == EngineMount.WingProp)
             foreach (int s in new[] { -1, 1 })
             {
-                float x = s * (hw + 0.30f * (semi - hw));
-                float cy = yR - cR * 0.35f;
-                Capsule(map, new Vector2(x, cy), nl, nr * 1.15f, eng);
-                if (!solid) Propeller(map, new Vector2(x, cy + nl / 2 + 0.2f * k), S * 0.073f, moving || phase is not (Phase.Parked or Phase.AtStand), time, pxPerM);
+                float x = s * (hw + 0.30f * (g.Semi - hw));
+                Engine(m, new Vector2(x, g.YR - g.CR * 0.35f), nl, nr * 1.15f, solid, prop: true);
             }
 
-        // ---------------- fuselage
-        var fus = new List<Vector2>();
-        float nose = L / 2;
-        void Side(int s)
+        // fuselage: edge colour, then lighter towards the top – reads like a cylinder
+        var fus = Fuselage(g);
+        Fan(m, Vector2.Zero, fus, C(BodyEdge));
+        if (solid == null)
         {
-            var pts = new[]
-            {
-                new Vector2(hw * 0.30f, nose - hw * 0.15f), new Vector2(hw * 0.62f, nose - hw * 0.55f), new Vector2(hw * 0.85f, nose - hw * 1.2f),
-                new Vector2(hw * 0.97f, nose - hw * 2.1f), new Vector2(hw, nose - hw * 3.2f), new Vector2(hw, -L * 0.20f),
-                new Vector2(hw * 0.80f, -L * 0.33f), new Vector2(hw * 0.50f, -L * 0.44f), new Vector2(hw * 0.22f, -L * 0.50f),
-            };
-            if (s > 0) foreach (var p in pts) fus.Add(p);
-            else for (int i = pts.Length - 1; i >= 0; i--) fus.Add(new Vector2(-pts[i].X, pts[i].Y));
+            Fan(m, Vector2.Zero, fus.Select(p => new Vector2(p.X * 0.72f, p.Y)).ToList(), Body);
+            Fan(m, Vector2.Zero, fus.Select(p => new Vector2(p.X * 0.28f, p.Y * 0.985f)).ToList(), BodyTop);
         }
-        fus.Add(new Vector2(0, nose));
-        Side(1);
-        Side(-1);
-        Fan(map, new Vector2(0, 0), fus, body);
 
-        // ---------------- engines at the rear fuselage and in the tail
-        if (mount == EngineMount.Rear)
+        // rear engines
+        if (g.Mount == EngineMount.Rear)
         {
-            float rl = L * (small ? 0.17f : 0.13f), rr = L * (small ? 0.045f : 0.034f);
-            foreach (int s in new[] { -1, 1 })
-            {
-                var c = new Vector2(s * (hw * 0.85f + rr * 1.15f), -L * 0.29f);
-                Capsule(map, c, rl, rr, eng);
-                if (!solid && pxPerM * rr > 1.4f) Intake(map, c + new Vector2(0, rl / 2), rr, Ui.Lerp(eng, Color.Black, 0.5f));
-            }
+            float rl = L * (g.Small ? 0.17f : 0.13f), rr = L * (g.Small ? 0.045f : 0.034f);
+            foreach (int s in new[] { -1, 1 }) Engine(m, new Vector2(s * (hw * 0.85f + rr * 1.15f), -L * 0.29f), rl, rr, solid);
         }
-        // fin seen from above: a narrow ridge along the tail
-        Quad(map(new Vector2(-hw * 0.18f, -L * 0.27f)), map(new Vector2(hw * 0.18f, -L * 0.27f)), map(new Vector2(hw * 0.10f, -L * 0.50f)), map(new Vector2(-hw * 0.10f, -L * 0.50f)), fin);
-        if ((mount == EngineMount.Rear && engines == 3) || mount == EngineMount.WingAndTail)
-        {
-            var c = new Vector2(0, mount == EngineMount.WingAndTail ? -L * 0.40f : -L * 0.31f);
-            Capsule(map, c, L * 0.12f, L * 0.03f, eng);
-        }
-        if (mount == EngineMount.NoseProp && !solid)
-            Propeller(map, new Vector2(0, nose + 0.15f * k), S * 0.085f, moving || phase is not (Phase.Parked or Phase.AtStand), time, pxPerM);
-        if (solid) return;
+        // fin: a narrow ridge along the tail
+        var fin = new List<Vector2> { new(0, -L * 0.25f), new(hw * 0.2f, -L * 0.30f), new(hw * 0.14f, -L * 0.50f), new(-hw * 0.14f, -L * 0.50f), new(-hw * 0.2f, -L * 0.30f) };
+        Fan(m, new Vector2(0, -L * 0.38f), fin, C(FinCol));
+        if (solid == null) Raylib.DrawLineEx(m(new Vector2(0, -L * 0.27f)), m(new Vector2(0, -L * 0.495f)), MathF.Max(1, ppm * 0.12f), BodyEdge);
+        // centre engine (MD-11 in the fin, Falcon 7X / 900 on top of the tail)
+        if ((g.Mount == EngineMount.Rear && g.Engines == 3) || g.Mount == EngineMount.WingAndTail)
+            Engine(m, new Vector2(0, g.Mount == EngineMount.WingAndTail ? -L * 0.40f : -L * 0.31f), L * 0.12f, L * 0.03f, solid);
 
-        // ---------------- details at closer zoom
-        if (pxPerM * hw > 2.2f)
+        if (solid != null) return;
+        // windscreen: two dark panes behind the nose
+        float ny = L / 2;
+        Quad(m(new Vector2(-hw * 0.66f, ny - hw * 0.70f)), m(new Vector2(-hw * 0.05f, ny - hw * 0.62f)), m(new Vector2(-hw * 0.05f, ny - hw * 1.02f)), m(new Vector2(-hw * 0.82f, ny - hw * 1.10f)), Glass);
+        Quad(m(new Vector2(hw * 0.05f, ny - hw * 0.62f)), m(new Vector2(hw * 0.66f, ny - hw * 0.70f)), m(new Vector2(hw * 0.82f, ny - hw * 1.10f)), m(new Vector2(hw * 0.05f, ny - hw * 1.02f)), Glass);
+        Raylib.DrawLineEx(m(new Vector2(-hw * 0.5f, ny - hw * 0.35f)), m(new Vector2(hw * 0.5f, ny - hw * 0.35f)), MathF.Max(1, ppm * 0.08f), BodyEdge);
+    }
+
+    /// <summary>Fuselage outline: elliptic nose, straight cabin, tail cone.</summary>
+    static List<Vector2> Fuselage(Shape g)
+    {
+        float L = g.L, hw = g.Hw, nose = L / 2, noseLen = hw * (g.Small ? 2.0f : 3.4f), tail0 = -L * 0.18f, tailEnd = -L / 2;
+        var right = new List<Vector2>();
+        for (int i = 0; i <= 8; i++)
         {
-            // cockpit windscreen
-            var wc = Ui.Lerp(col, Color.Black, 0.7f);
-            Quad(map(new Vector2(-hw * 0.62f, nose - hw * 0.62f)), map(new Vector2(hw * 0.62f, nose - hw * 0.62f)),
-                 map(new Vector2(hw * 0.80f, nose - hw * 1.05f)), map(new Vector2(-hw * 0.80f, nose - hw * 1.05f)), wc);
+            float a = MathF.PI / 2 * i / 8;   // 0 = tip
+            right.Add(new Vector2(hw * MathF.Sin(a), nose - noseLen * (1 - MathF.Cos(a))));
         }
-        if (pxPerM * L > 30)
+        for (int i = 1; i <= 8; i++)
         {
-            float lr = MathF.Max(1.4f, MathF.Min(3f, pxPerM * 0.45f));
-            var tipY = LE(semi) - cT * 0.5f;
-            Raylib.DrawCircleV(map(new Vector2(-semi, tipY)), lr, new Color(255, 60, 60, 255));    // left: red
-            Raylib.DrawCircleV(map(new Vector2(semi, tipY)), lr, new Color(60, 255, 120, 255));    // right: green
-            Raylib.DrawCircleV(map(new Vector2(0, -L * 0.5f)), lr * 0.8f, new Color(240, 240, 240, 230));
-            bool running = phase is not (Phase.Parked or Phase.AtStand);
-            if (running && (time * 1.1) % 1.0 < 0.18) Raylib.DrawCircleV(map(new Vector2(0, -L * 0.05f)), lr * 1.3f, new Color(255, 40, 40, 255));   // beacon
-            bool strobes = phase is Phase.LinedUp or Phase.TakeoffRoll or Phase.Landing or Phase.Final or Phase.Airborne or Phase.GoAround;
-            if (strobes && (time * 1.0) % 1.0 < 0.07)
-            {
-                Raylib.DrawCircleV(map(new Vector2(-semi, tipY - 0.3f)), lr * 1.8f, Color.White);
-                Raylib.DrawCircleV(map(new Vector2(semi, tipY - 0.3f)), lr * 1.8f, Color.White);
-            }
+            float u = i / 8f;
+            float x = hw * (1 - 0.78f * u * u * (1.2f - 0.2f * u));
+            right.Add(new Vector2(x, tail0 + (tailEnd - tail0) * u));
         }
+        var all = new List<Vector2>(right);
+        for (int i = right.Count - 1; i >= 0; i--) all.Add(new Vector2(-right[i].X, right[i].Y));
+        return all;
+    }
+
+    /// <summary>Nacelle: grey tube, lighter on top, dark intake in front, exhaust behind (props: spinner instead).</summary>
+    static void Engine(Func<Vector2, Vector2> m, Vector2 c, float len, float r, Color? solid, bool prop = false)
+    {
+        Fan(m, c, Capsule(c, len, r), solid ?? Nacelle);
+        if (solid != null) return;
+        Fan(m, c, Capsule(c + new Vector2(0, len * 0.02f), len * 0.9f, r * 0.45f), NacelleTop);
+        float front = c.Y + len / 2;
+        if (prop)
+        {
+            var sp = new Vector2(c.X, front - r * 0.4f);
+            Fan(m, sp, Capsule(sp, r * 1.2f, r * 0.55f), Exhaust);   // spinner
+            return;
+        }
+        Quad(m(new Vector2(c.X - r * 0.82f, front - r * 0.12f)), m(new Vector2(c.X + r * 0.82f, front - r * 0.12f)),
+             m(new Vector2(c.X + r * 0.82f, front - r * 0.42f)), m(new Vector2(c.X - r * 0.82f, front - r * 0.42f)), Intake);
+        float back = c.Y - len / 2;
+        Quad(m(new Vector2(c.X - r * 0.55f, back + r * 0.5f)), m(new Vector2(c.X + r * 0.55f, back + r * 0.5f)),
+             m(new Vector2(c.X + r * 0.35f, back)), m(new Vector2(c.X - r * 0.35f, back)), Exhaust);
+    }
+
+    static List<Vector2> Capsule(Vector2 c, float len, float r)
+    {
+        var pts = new List<Vector2>();
+        float half = MathF.Max(0, len / 2 - r);
+        for (int i = 0; i <= 8; i++) { float a = MathF.PI * i / 8; pts.Add(c + new Vector2(r * MathF.Cos(a), half + r * 0.55f * MathF.Sin(a))); }
+        for (int i = 0; i <= 8; i++) { float a = MathF.PI + MathF.PI * i / 8; pts.Add(c + new Vector2(r * MathF.Cos(a), -half + r * 0.85f * MathF.Sin(a))); }
+        return pts;
     }
 
     // ------------------------------------------------------------------ primitives
@@ -160,35 +346,5 @@ public static class AircraftArt
     {
         var c = map(center);
         for (int i = 0; i < pts.Count; i++) Tri(c, map(pts[i]), map(pts[(i + 1) % pts.Count]), col);
-    }
-
-    /// <summary>Nacelle: a rounded tube of length <paramref name="len"/> along the aircraft axis.</summary>
-    static void Capsule(Func<Vector2, Vector2> map, Vector2 c, float len, float r, Color col)
-    {
-        var pts = new List<Vector2>();
-        float half = MathF.Max(0, len / 2 - r);
-        for (int i = 0; i <= 6; i++) { float a = MathF.PI * i / 6; pts.Add(c + new Vector2(r * MathF.Cos(a), half + r * 0.6f * MathF.Sin(a))); }
-        for (int i = 0; i <= 6; i++) { float a = MathF.PI + MathF.PI * i / 6; pts.Add(c + new Vector2(r * MathF.Cos(a), -half + r * 0.9f * MathF.Sin(a))); }
-        Fan(map, c, pts, col);
-    }
-
-    /// <summary>Dark intake lip at the front of a nacelle.</summary>
-    static void Intake(Func<Vector2, Vector2> map, Vector2 front, float r, Color col)
-    {
-        Raylib.DrawLineEx(map(front + new Vector2(-r * 0.8f, 0)), map(front + new Vector2(r * 0.8f, 0)), MathF.Max(1, r * 0.35f), col);
-    }
-
-    /// <summary>Propeller disc seen from above: a thin bar across the axis, blurred while turning.</summary>
-    static void Propeller(Func<Vector2, Vector2> map, Vector2 hub, float r, bool turning, double time, float pxPerM)
-    {
-        var a = map(hub + new Vector2(-r, 0)); var b = map(hub + new Vector2(r, 0));
-        float w = MathF.Max(1, pxPerM * 0.35f);
-        if (turning)
-        {
-            Raylib.DrawLineEx(a, b, w * 2.2f, new Color(200, 205, 215, 70));
-            float ph = (float)(time * 9 % 1);   // flicker of the blades
-            Raylib.DrawLineEx(Vector2.Lerp(a, b, ph * 0.5f), Vector2.Lerp(a, b, 0.5f + ph * 0.5f), w, new Color(30, 32, 36, 160));
-        }
-        else Raylib.DrawLineEx(a, b, w, new Color(30, 32, 36, 230));
     }
 }

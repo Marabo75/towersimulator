@@ -76,6 +76,7 @@ public sealed partial class TowerScreen
         HandleKeys();
         HandleMap();
 
+        AircraftArt.Ensure(_sim.Traffic.Select(a => a.Type).Distinct());   // new types: render their sprites (outside scissor mode)
         Raylib.ClearBackground(Ui.Bg);
         Raylib.BeginScissorMode((int)_map.X, (int)_map.Y, (int)_map.Width, (int)_map.Height);
         DrawAirport();
@@ -598,9 +599,10 @@ public sealed partial class TowerScreen
             }
             // shadow: grows with height
             float sh = a.Airborne ? Math.Clamp(a.Alt / 250f, 3, 14) : MathF.Max(1.5f, 0.6f * _scale);
-            DrawShape(a, new Color(0, 0, 0, a.Airborne ? 55 : 80), k, new Vector2(sh, sh * 1.2f));
-            DrawShape(a, Ui.Lerp(col, Color.Black, 0.55f), k * 1.08f, Vector2.Zero);
-            DrawShape(a, col, k, Vector2.Zero, solid: false);
+            float ppx = _scale * k;
+            AircraftArt.DrawShadow(a.Type, p + new Vector2(sh, sh * 1.2f), a.Heading, ppx, new Color(0, 0, 0, a.Airborne ? 60 : 90));
+            AircraftArt.DrawBody(a.Type, p, a.Heading, ppx, col);
+            DrawOverlay(a, k);
             if (a.Request != Req.None && !a.Standby)
             {
                 float rr = MathF.Max(12, lenPx * k * 0.7f) + pulse * 4;
@@ -644,13 +646,13 @@ public sealed partial class TowerScreen
             Ui.Tip($"{_hover.Callsign} · {_hover.Type.Name} · {_sim.StatusOf(_hover)}");
     }
 
-    /// <summary>Aircraft drawing (see <see cref="AircraftArt"/>); solid = one colour for shadow and outline.</summary>
-    void DrawShape(Aircraft a, Color col, float k, Vector2 shift, bool solid = true)
+    /// <summary>Propellers and lights on top of the aircraft sprite (see <see cref="AircraftArt"/>).</summary>
+    void DrawOverlay(Aircraft a, float k)
     {
         var f = Geo.HeadingVec(a.Heading);
         var r = new Vector2(f.Y, -f.X);
-        Vector2 Map(Vector2 v) => W2S(a.Pos + r * v.X + f * v.Y) + shift;
-        AircraftArt.Draw(a.Type, Map, k, col, solid, _scale * k, a.Phase, Raylib.GetTime() + a.Id * 0.37, a.Moving);
+        Vector2 Map(Vector2 v) => W2S(a.Pos + r * v.X + f * v.Y);
+        AircraftArt.DrawOverlay(a.Type, Map, k, _scale * k, a.Phase, Raylib.GetTime() + a.Id * 0.37, a.Moving);
     }
 
     /// <summary>Scale bar, wind rose, pause banner and attribution on top of the map.</summary>

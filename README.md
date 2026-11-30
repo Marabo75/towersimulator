@@ -148,7 +148,7 @@ oder „Kreuzen in m:ss (Landung …/Start …)“. Die Prognose rechnet mit den
 Kreuzungspunkt zu, die nächste Landung noch jenseits von 1,5 NM (LVP 3 NM) und weit genug draußen, dass das Flugzeug
 die Bahn vorher verlassen hat.
 
-**Flugzeuge** werden aus ihren echten Proportionen gezeichnet: Rumpf, gepfeilte Flügel, Leitwerk und die Triebwerke
+**Flugzeuge** werden aus ihren echten Proportionen als hochaufgelöste Sprites vorgerendert (weißer Rumpf mit Rundung, graue Flügel mit Klappen, Gondeln mit Einlauf und Schubdüse, Cockpitscheiben) und geglättet gedreht dargestellt; die Statusfarbe ist ein farbiger Rand (in der Übersicht ein Farbton). Rumpf, gepfeilte Flügel, Leitwerk und die Triebwerke
 dort, wo der Typ sie hat (unter den Flügeln, am Heck, Propeller an Flügel oder Nase, Mitteltriebwerk der MD-11,
 Vierstrahler). Aus der Nähe kommen Cockpitscheiben, Positionslichter (rot links, grün rechts), Beacon bei laufenden
 Triebwerken und Strobes auf der Piste dazu.
