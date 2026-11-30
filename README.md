@@ -54,6 +54,12 @@ Layout aus den Pistendaten erzeugt.
 
 ## Bedienung
 
+**Einführung:** Neu hier? Auf der Weltkarte startet „Einführung“ den gewählten Flughafen mit wenig Verkehr und ohne
+Notfälle oder Wetterwechsel. Eine Karte über dem Funk erklärt, was das Flugzeug gerade will und wie du antwortest
+(„EWG1848 ist im Endanflug … Enter für Landefreigabe“), „… zeigen“ springt zum Flugzeug. Eine Checkliste hakt die
+Grundaufgaben ab, sobald du sie einmal erledigt hast: Landefreigabe, Rollen zum Stand, Pushback, Rollen zur Piste,
+Piste kreuzen, Startfreigabe, Übergabe an Departure.
+
 **Weltkarte:** Mausrad zoomt, Ziehen verschiebt, Klick wählt einen Flughafen. Einfach lostippen, um
 nach ICAO-/IATA-Code oder Stadt zu suchen. Rechts stellst du Verkehrsaufkommen und Echtwetter ein,
 dann „Tower übernehmen“ oder Enter.

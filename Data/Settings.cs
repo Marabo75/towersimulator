@@ -20,6 +20,7 @@ public sealed class Settings
     public bool Maximized;
     /// <summary>Settings format: 1 = radio switched on once for everybody (it used to default to off).</summary>
     public int Revision;
+    public bool TutorialSeen;
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
     static string Path => DataStore.PathFor("settings.json");

@@ -22,6 +22,7 @@ public sealed class WorldMapScreen
     public bool DailyPattern;          // traffic follows the local time, night curfews
 
     public AirportInfo? StartRequested;
+    public bool TutorialRequested, TutorialSeen;
     public string? LoadRequested;        // path of a saved shift to load
     List<(string path, SaveGame head)> _saves = new();
     double _savesAt = -99;
@@ -34,7 +35,7 @@ public sealed class WorldMapScreen
         _zoom = 6;
         if (s != null)
         {
-            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges; LiveTraffic = s.LiveTraffic; DailyPattern = s.DailyPattern;
+            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges; LiveTraffic = s.LiveTraffic; DailyPattern = s.DailyPattern; TutorialSeen = s.TutorialSeen;
             if (!float.IsNaN(s.MapY)) { _center = new Vector2(s.MapLon, s.MapY); _zoom = Math.Clamp(s.MapZoom, 2.2f, 4000f); }
             _selected = db.Airports.FirstOrDefault(a => a.Code == s.LastAirport);
         }
@@ -437,7 +438,13 @@ public sealed class WorldMapScreen
         if (cached && Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Neu laden", ForceReload, Ui.Warn, 12, "Flughafen-Layout erneut aus OpenStreetMap laden")) ForceReload = !ForceReload;
         y += 34;
         if (Ui.Segment(new Rectangle(x, y, ow, 28), "Tagesgang", DailyPattern, Ui.Accent, 12, "Simulierter Verkehr folgt der Ortszeit: nachts ruhig, Spitzen morgens und abends, Nachtflugverbote (z. B. Frankfurt 23–5 Uhr)")) DailyPattern = !DailyPattern;
-        if (Ui.Button(new Rectangle(x, r.Y + r.Height - 62, w, 44), "Tower übernehmen", primary: true, size: 17, key: "Enter"))
+        // the introduction: calm traffic, step-by-step hints (pulses until it has been tried once)
+        float tw = MathF.Round(w * 0.34f);
+        var tr = new Rectangle(x, r.Y + r.Height - 62, tw, 44);
+        if (!TutorialSeen) Ui.RoundLines(new Rectangle(tr.X - 3, tr.Y - 3, tr.Width + 6, tr.Height + 6), 9, 2, Ui.Alpha(Ui.Yellow, 0.35f + 0.5f * Ui.Pulse(1.2f)));
+        if (Ui.Button(tr, "Einführung", size: 15, tip: "Geführter Einstieg: wenig Verkehr, keine Notfälle – jeder Schritt wird erklärt"))
+        { StartRequested = a; TutorialRequested = true; }
+        if (Ui.Button(new Rectangle(x + tw + 8, r.Y + r.Height - 62, w - tw - 8, 44), "Tower übernehmen", primary: true, size: 17, key: "Enter"))
             StartRequested = a;
     }
 }

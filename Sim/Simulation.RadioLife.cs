@@ -37,7 +37,7 @@ public sealed partial class Simulation
         }
         if (m.Kind != MsgKind.Pilot) return true;
         bool call = m.Text.StartsWith(Station, StringComparison.Ordinal);   // an initial call, not a read-back
-        if (call && _lastCall != null && T - _lastCallAt < 0.6 && T - _lastBlocked > 480 && !_repeated.Contains(m) && !_repeated.Contains(_lastCall) && _radioRng.NextDouble() < 0.2)
+        if (call && _lastCall != null && T - _lastCallAt < 0.6 && T > 120 && T - _lastBlocked > 480 && !_repeated.Contains(m) && !_repeated.Contains(_lastCall) && _radioRng.NextDouble() < 0.2)
         {
             // both pressed the button: nobody understood anything
             var other = _lastCall;

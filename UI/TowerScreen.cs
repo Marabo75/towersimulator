@@ -71,6 +71,7 @@ public sealed partial class TowerScreen
         float dt = Raylib.GetFrameTime();
         if (!_paused && !_confirmExit) _sim.Update(MathF.Min(dt, 0.1f) * _speed);
         UpdateNight(dt);
+        UpdateTutorial();
         if (_sim.T - _lastAutosave > AutosaveEvery) SaveShift(auto: true);
         if (_sel != null && _sel.Phase == Phase.Gone) _sel = null;
 
@@ -92,6 +93,7 @@ public sealed partial class TowerScreen
         DrawAlerts();
         DrawSequence();
         DrawPlanBar();
+        DrawTutorial();
 
         DrawTopBar(W);
         DrawStrips(new Rectangle(0, TopH, LeftW, H - TopH));
@@ -155,7 +157,7 @@ public sealed partial class TowerScreen
     void HandleMap()
     {
         var m = Raylib.GetMousePosition();
-        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn) && !Ui.MouseIn(_seqCard) && !Ui.MouseIn(_planBar);
+        bool inMap = Raylib.CheckCollisionPointRec(m, _map) && !_confirmExit && !_alertRects.Any(Ui.MouseIn) && !Ui.MouseIn(_tutCard) && !Ui.MouseIn(_seqCard) && !Ui.MouseIn(_planBar);
         _hover = inMap && !_dragging ? Pick(m) : null;
         if (inMap)
         {

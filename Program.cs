@@ -66,6 +66,7 @@ public static class Program
         });
         Task<Simulation>? loadTask = null;
         Density loadDensity = Density.Medium;
+        bool loadTutorial = false;
         CancellationTokenSource? cts = null;
         string? error = null;
         string? autoIcao = ArgVal(args, "--auto");
@@ -104,11 +105,15 @@ public static class Program
                         worldScreen.StartRequested = null;
                         cts = new CancellationTokenSource();
                         var density = worldScreen.Density; bool force = worldScreen.ForceReload; bool live = worldScreen.LiveWeather;
+                        // the introduction: calm traffic and no surprises
+                        bool tut = loadTutorial = worldScreen.TutorialRequested || args.Contains("--tutorial");
+                        worldScreen.TutorialRequested = false;
+                        if (tut) density = Density.Low;
                         worldScreen.ForceReload = false;
                         error = null;
                         loadDensity = density;
                         if (persist) { worldScreen.Store(settings); settings.Save(); }
-                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, worldScreen.LiveTraffic || args.Contains("--live"), worldScreen.DailyPattern || args.Contains("--daily"), voice, cts.Token));
+                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events && !tut, worldScreen.WeatherChanges && !tut, !tut && (worldScreen.LiveTraffic || args.Contains("--live")), !tut && (worldScreen.DailyPattern || args.Contains("--daily")), voice, cts.Token));
                         screen = Screen.Loading;
                     }
                     else if (worldScreen.LoadRequested != null)
@@ -140,6 +145,8 @@ public static class Program
                         voice.Enabled = (persist && settings.Voice || args.Contains("--voice")) && voice.Available;
                         if (persist) { voice.Volume = Math.Clamp(settings.RadioVolume, 0f, 1f); voice.HearAtc = settings.HearTower; }
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
+                        if (loadTutorial) { tower.StartTutorial(); if (persist && !settings.TutorialSeen) { settings.TutorialSeen = true; worldScreen!.TutorialSeen = true; settings.Save(); } }
+                        if (args.Contains("--tutorial-go")) tower.DebugTutorialGo();
                         if (args.Contains("--menu")) tower.DebugMenu();
                         if (args.Contains("--plan")) tower.DebugPlan(0.5f);
                         if (ArgVal(args, "--wxnow") is string wn && wn.Split('/') is [var wnd, var wns]) { loadTask.Result.WeatherChanges = true; loadTask.Result.NewTrend(int.Parse(wnd), int.Parse(wns), 1); }
