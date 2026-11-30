@@ -255,6 +255,7 @@ public sealed partial class Simulation
         var m = new RadioMsg { Time = T, From = "TWR", Text = $"{ac.Callsign}, {text}", Speech = $"{ac.Spoken}, {speech}", Kind = MsgKind.Atc, Ac = ac, Voice = Voice.AtcVoice };
         Log.Add(m);
         Voice.Say(m.Speech, m.Voice, 2, atc: true, station: "TWR");   // controllers talk briskly
+        TowerTransmits(m.Text);
     }
 
     public void Pilot(Aircraft ac, string text, string speech, double delay = -1)
@@ -263,8 +264,6 @@ public sealed partial class Simulation
         _pending.Add(new RadioMsg { Time = T + delay, From = ac.Callsign, Text = text, Speech = speech, Kind = MsgKind.Pilot, Ac = ac, Voice = Voice.PilotVoice(ac.VoiceSeed) });
     }
 
-    /// <summary>Pilot read-back ending with the callsign.</summary>
-    public void Readback(Aircraft ac, string text, string speech) => Pilot(ac, $"{text}, {ac.Callsign}", $"{speech}, {ac.Spoken}");
 
     public void Sys(string text, MsgKind kind = MsgKind.System) => Log.Add(new RadioMsg { Time = T, From = "", Text = text, Kind = kind });
 
@@ -296,10 +295,14 @@ public sealed partial class Simulation
         {
             if (_pending[i].Time > T) continue;
             var m = _pending[i];
+            if (m.Ac != null && m.Ac.Phase == Phase.Gone) { _pending.RemoveAt(i); continue; }
+            if (!PilotMayTransmit(m)) continue;   // frequency busy or blocked: postponed, stays pending
             _pending.RemoveAt(i);
-            if (m.Ac != null && m.Ac.Phase == Phase.Gone) continue;
             Log.Add(m);
-            Voice.Say(m.Speech, m.Voice, 2, atc: false, seed: m.Ac?.VoiceSeed ?? 0, station: m.From);
+            bool atc = m.Kind == MsgKind.Atc;   // the tower repeating ("I say again") or asking after a blocked call
+            if (atc) TowerTransmits(m.Text);
+            Transmitted(m);
+            Voice.Say(m.Speech, m.Voice, 2, atc: atc, seed: m.Ac?.VoiceSeed ?? 0, station: atc ? "TWR" : m.From);
         }
         if (Log.Count > 400) Log.RemoveRange(0, 100);
 

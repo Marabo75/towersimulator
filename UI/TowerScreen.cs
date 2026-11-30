@@ -1432,6 +1432,19 @@ public sealed partial class TowerScreen
             }
         }
         else if (_sim.Voice.Enabled) Ui.Badge("FUNK", ax, r.Y + 5, Ui.Text3, null, 10, 16, FontKind.MonoBold);
+        // right: volume and whether the tower's own transmissions are heard
+        if (_sim.Voice.Available)
+        {
+            var v = _sim.Voice;
+            float rx = r.X + r.Width - 12;
+            var plus = new Rectangle(rx - 22, r.Y + 4, 22, 20);
+            var minus = new Rectangle(rx - 22 - 4 - 22 - 40, r.Y + 4, 22, 20);
+            if (Ui.Button(plus, "+", size: 13, enabled: v.Enabled && v.Volume < 1, tip: "Funk lauter")) v.Volume = MathF.Min(1, v.Volume + 0.1f);
+            Ui.TextCentered($"{(int)MathF.Round(v.Volume * 100)} %", new Rectangle(minus.X + 22, r.Y + 4, 48, 20), 11, v.Enabled ? Ui.Text2 : Ui.Text3, FontKind.Mono);
+            if (Ui.Button(minus, "-", size: 13, enabled: v.Enabled && v.Volume > 0.05f, tip: "Funk leiser")) v.Volume = MathF.Max(0, v.Volume - 0.1f);
+            var twr = new Rectangle(minus.X - 8 - 96, r.Y + 4, 96, 20);
+            if (Ui.Segment(twr, "TWR mithören", v.HearAtc, Ui.Accent, 11, "Eigene Anweisungen (Tower) ebenfalls hören – aus: nur die Piloten")) v.HearAtc = !v.HearAtc;
+        }
         Ui.HLine(r.X, r.X + r.Width, r.Y + 28);
         float lh = 19;
         int lines = (int)((r.Height - 36) / lh);

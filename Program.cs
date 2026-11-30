@@ -137,6 +137,7 @@ public static class Program
                         }
                         tower = new TowerScreen(loadTask.Result, loadDensity);
                         voice.Enabled = (persist && settings.Voice || args.Contains("--voice")) && voice.Available;
+                        if (persist) { voice.Volume = Math.Clamp(settings.RadioVolume, 0f, 1f); voice.HearAtc = settings.HearTower; }
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
                         if (args.Contains("--menu")) tower.DebugMenu();
                         if (args.Contains("--plan")) tower.DebugPlan(0.5f);
@@ -156,7 +157,7 @@ public static class Program
                     tower!.Frame();
                     if (tower.ExitRequested)
                     {
-                        if (persist) { settings.Voice = voice.Enabled; settings.Save(); }
+                        if (persist) { settings.Voice = voice.Enabled; settings.RadioVolume = voice.Volume; settings.HearTower = voice.HearAtc; settings.Save(); }
                         voice.Enabled = false;
                         tower.Close();
                         tower = null;
@@ -183,7 +184,7 @@ public static class Program
         if (persist)
         {
             worldScreen?.Store(settings);
-            if (tower != null) settings.Voice = voice.Enabled;
+            if (tower != null) { settings.Voice = voice.Enabled; settings.RadioVolume = voice.Volume; settings.HearTower = voice.HearAtc; }
             settings.Maximized = Raylib.IsWindowMaximized();
             if (!settings.Maximized) { settings.WindowW = Raylib.GetScreenWidth(); settings.WindowH = Raylib.GetScreenHeight(); }
             settings.Save();
@@ -227,7 +228,7 @@ public static class Program
         if (!SaveGame.LayoutMatches(g, layout))
             throw new InvalidDataException("Das Flughafen-Layout hat sich seit dem Speichern geändert (neue OSM-Daten oder neue Version) – der Spielstand passt nicht mehr.");
         SetStatus($"{apt.Code} – {apt.Name}\nStelle Verkehr wieder her …");
-        return new Simulation(layout, db, voice, g);
+        return new Simulation(layout, db, voice, g) { RadioQuirks = true };
     }
 
     static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, bool liveTraffic, VoiceOutput voice, CancellationToken ct)
@@ -249,7 +250,7 @@ public static class Program
             feed = new LiveTraffic(apt.Lat, apt.Lon, 60, first);
         }
         SetStatus($"{apt.Code} – {apt.Name}\nErzeuge Verkehr …");
-        return new Simulation(layout, db, wx, density, voice, null, feed) { EventsEnabled = events, WeatherChanges = weather };
+        return new Simulation(layout, db, wx, density, voice, null, feed) { EventsEnabled = events, WeatherChanges = weather, RadioQuirks = true };
     }
 
     public static (double s, double w, double n, double e) BoundingBox(AirportInfo apt)

@@ -166,7 +166,11 @@ Triebwerken und Strobes auf der Piste dazu.
 **Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
 wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
 Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf
-einer echten Frequenz spricht immer nur einer; im Funkfenster steht, wer gerade sendet (RX Pilot / TX Tower).
+einer echten Frequenz spricht immer nur einer; im Funkfenster steht, wer gerade sendet (RX Pilot / TX Tower). Rechts
+darüber stellst du die Lautstärke ein und ob du die eigenen Tower-Ansagen mithörst („TWR mithören“, aus: nur Piloten).
+Piloten warten, bis die Frequenz frei ist; gelegentlich rufen zwei gleichzeitig (Pfeifen, „blocked, say again“, beide
+rufen erneut), und ein Pilot mit schwachem Funk fragt „say again“ – der Tower wiederholt dann die Anweisung. Das betrifft
+nur den Funk, nicht den Verkehr.
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder

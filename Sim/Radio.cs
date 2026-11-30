@@ -85,13 +85,15 @@ public static class Phrase
 /// </summary>
 public sealed class VoiceOutput : IDisposable
 {
-    sealed record Tx(string Text, string? Voice, int Rate, bool Atc, int Seed, string Station);
+    sealed record Tx(string Text, string? Voice, int Rate, bool Atc, int Seed, string Station, bool Blocked = false);
 
     readonly BlockingCollection<Tx> _queue = new(16);
     readonly ConcurrentQueue<(short[] pcm, int sr, string station, bool atc)> _ready = new();
     readonly Thread? _thread;
     public bool Enabled;
     public float Volume = 0.9f;
+    /// <summary>Hear the tower's own transmissions too (off: only the pilots, like a controller who knows what he said).</summary>
+    public bool HearAtc = true;
     public readonly List<string> Voices = new();
     public string? AtcVoice;
     /// <summary>Who is transmitting right now ("" = frequency quiet).</summary>
@@ -126,9 +128,17 @@ public sealed class VoiceOutput : IDisposable
     public void Say(string text, string? voice, int rate, bool atc = true, int seed = 0, string station = "")
     {
         if (!Enabled || !Available) return;
+        if (atc && !HearAtc) return;
         // drop old transmissions if the queue is backed up (time acceleration)
         while (_queue.Count > 3 && _queue.TryTake(out _)) { }
         _queue.TryAdd(new Tx(text, voice, rate, atc, seed, station));
+    }
+
+    /// <summary>Two stations at once: a squeal with garbled speech underneath.</summary>
+    public void SayBlocked(int seedA, int seedB)
+    {
+        if (!Enabled) return;
+        _queue.TryAdd(new Tx("", null, 0, false, seedA * 31 + seedB, "BLOCKED", true));
     }
 
     void Run()
@@ -139,6 +149,7 @@ public sealed class VoiceOutput : IDisposable
         {
             try
             {
+                if (tx.Blocked) { _ready.Enqueue((RadioFx.Blocked(22050, tx.Seed), 22050, "blockiert", false)); continue; }
                 using var ms = new MemoryStream();
                 synth.SetOutputToWaveStream(ms);
                 if (tx.Voice != null) synth.SelectVoice(tx.Voice);

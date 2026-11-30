@@ -72,6 +72,7 @@ public static class SelfTest
         var sim = new Simulation(L, db, wx, Density.High, voice, seed, feed);
         sim.EventsEnabled = args.Contains("--events");   // off by default so matrices stay comparable
         sim.WeatherChanges = args.Contains("--weather");
+        sim.RadioQuirks = args.Contains("--radio");   // say again / blocked calls / listen before transmit (radio log only)
         // --wxshift MIN DIR/SPD: a front at MIN minutes turning the wind to DIR/SPD within 6 minutes (runway change test)
         int xi = Array.IndexOf(args, "--wxshift");
         double shiftAt = xi >= 0 && xi + 2 < args.Length ? double.Parse(args[xi + 1]) * 60 : -1;

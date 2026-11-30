@@ -61,6 +61,33 @@ public static class RadioFx
         return res;
     }
 
+    /// <summary>
+    /// Two carriers at once: the heterodyne whistle (a drifting beat tone) over garbled, choppy speech-like noise, then the
+    /// usual airband chain.
+    /// </summary>
+    public static short[] Blocked(int sr, int seed)
+    {
+        var rnd = new Random(seed);
+        int n = (int)(sr * (1.3 + rnd.NextDouble() * 0.5));
+        var pcm = new short[n];
+        float f0 = 1100 + (float)rnd.NextDouble() * 500, f1 = f0 - 150 - (float)rnd.NextDouble() * 200;
+        double ph = 0, ph2 = 0;
+        float env = 0, target = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)n;
+            float f = f0 + (f1 - f0) * t;
+            ph += 2 * Math.PI * f / sr;
+            ph2 += 2 * Math.PI * (140 + 40 * Math.Sin(i * 0.0007)) / sr;
+            if (i % (sr / 9) == 0) target = (float)rnd.NextDouble();   // syllables of two voices mixed up
+            env += (target - env) * 0.002f;
+            float mumble = (float)(rnd.NextDouble() * 2 - 1) * 0.5f * env + (float)Math.Sin(ph2) * 0.35f * env;
+            float whistle = (float)Math.Sin(ph) * 0.55f;
+            pcm[i] = (short)Math.Clamp((whistle + mumble) * 20000, -32767, 32767);
+        }
+        return Process(pcm, sr, false, seed);
+    }
+
     /// <summary>16-bit mono PCM as a WAV file in memory.</summary>
     public static byte[] Wav(short[] pcm, int sr)
     {
