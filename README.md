@@ -111,6 +111,17 @@ Piste stehen, bis die Feuerwehr fertig ist – die Piste ist dann einige Minuten
 Alarmkarte mit Restzeit), nachfolgende Anflüge müssen umgeplant werden oder durchstarten. Sicher abgewickelte Notfälle
 bringen 30 Bonuspunkte, ein Durchstarten des Notfalls kostet 30.
 
+**Winddrehung und Pistenwechsel** (auf der Weltkarte abschaltbar): Der Wind dreht während der Schicht langsam, und
+ab und zu zieht eine Front durch, die ihn innerhalb von etwa 10 Minuten um 70–150° dreht (Funkmeldung, Kopfzeile
+„Wind · Front“). Bei jeder deutlichen Änderung gibt es eine neue ATIS-Information. Gerät eine aktive Piste außerhalb der
+Windgrenzen, erscheint die Alarmkarte **„Pistenwechsel empfohlen“**. Ein Klick darauf (oder auf „Pistenwechsel“ in der
+Pistentabelle) stellt die Betriebsrichtung um:
+- Abflüge am Stand, im Pushback und rollbereit bekommen die neue Startbahn. Rollende Abflüge erhalten eine neue Route
+  („runway change, taxi to holding point …“), bei Bedarf mit 180°-Wende statt eines Backtracks über eine Piste.
+- Anflüge im Endteil landen noch in der alten Richtung, die Pistentabelle zeigt sie als „auslaufend“.
+- Neue Anflüge kommen erst, wenn kein Gegenverkehr mehr unterwegs ist. Ein Start gegen die Landerichtung eines
+  Anflugs kostet 50 Punkte, die Startprognose nennt dann „Gegenanflug …“.
+
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
 die Schicht beendet. Der Bericht wird mit dem Spielstand gesichert.
@@ -136,7 +147,7 @@ dotnet run -- --selftest EDDF none 120
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
 Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
-`--wind 250/12` legt den Wind fest (sonst 090/4).
+`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten).
 
 ## Projektstruktur
 

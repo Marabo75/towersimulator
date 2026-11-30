@@ -587,6 +587,7 @@ public sealed partial class Simulation
         if (other != null && blocker == null) blocker = other;
         if (blocker != null) Penalty(50, $"Startfreigabe bei belegter Piste ({blocker.Callsign})", ac, "Startfreigabe bei belegter Piste");
         else if (arr != null) Penalty(40, $"Startfreigabe obwohl {arr.Callsign} unter 2 NM im Anflug ist", ac, "Startfreigabe vor Anflug");
+        else if (OppositeArrival(ac.Rwy) is { } opp) Penalty(50, $"Start gegen die Landerichtung: {opp.Callsign} im Anflug auf {opp.Rwy!.Ident}", ac, "Start gegen Landerichtung");
         Atc(ac, $"{Phrase.WindText(Wx)}, runway {ac.Rwy.Ident}, cleared for take-off", $"{Phrase.Wind(Wx)}, {ac.Rwy.Spoken}, cleared for take off");
         Readback(ac, $"Cleared for take-off runway {ac.Rwy.Ident}", $"Cleared for take off, {ac.Rwy.Spoken}");
     }

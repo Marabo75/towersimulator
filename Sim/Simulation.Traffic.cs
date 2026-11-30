@@ -170,7 +170,8 @@ public sealed partial class Simulation
             float needT = (SeparationNm(lead.Wake, follow.Wake) - 0.5f) * Geo.Nm / FinalGs(follow, 0, e);
             return behind ? dt >= needT : -dt >= needT;
         });
-        var end = ends.FirstOrDefault(Gap);
+        // after a runway change: not while traffic still uses the opposite direction (last arrivals, lined-up departures)
+        var end = ends.FirstOrDefault(e => Gap(e) && !OppositeDeparture(e) && OppositeArrival(e) == null);
         if (end == null)
         {
             if (reuse == null) _usedCallsigns.Remove(ac.Callsign);

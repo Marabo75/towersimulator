@@ -17,6 +17,7 @@ public sealed class WorldMapScreen
     public bool ForceReload;
     public bool LiveWeather = true;
     public bool Events = true;          // emergencies during the shift
+    public bool WeatherChanges = true;  // wind shifts and fronts during the shift
 
     public AirportInfo? StartRequested;
     public string? LoadRequested;        // path of a saved shift to load
@@ -31,7 +32,7 @@ public sealed class WorldMapScreen
         _zoom = 6;
         if (s != null)
         {
-            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events;
+            Density = s.Density; LiveWeather = s.LiveWeather; Events = s.Events; WeatherChanges = s.WeatherChanges;
             if (!float.IsNaN(s.MapY)) { _center = new Vector2(s.MapLon, s.MapY); _zoom = Math.Clamp(s.MapZoom, 2.2f, 4000f); }
             _selected = db.Airports.FirstOrDefault(a => a.Code == s.LastAirport);
         }
@@ -41,7 +42,7 @@ public sealed class WorldMapScreen
     /// <summary>Writes the map view and choices back into the settings.</summary>
     public void Store(Settings s)
     {
-        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events;
+        s.Density = Density; s.LiveWeather = LiveWeather; s.Events = Events; s.WeatherChanges = WeatherChanges;
         s.MapLon = _center.X; s.MapY = _center.Y; s.MapZoom = _zoom;
         s.LastAirport = _selected?.Code ?? "";
     }
@@ -416,10 +417,12 @@ public sealed class WorldMapScreen
             if (Ui.Segment(new Rectangle(x + 3 + i * (sw + 1), y + 3, sw, 28), names[i], (int)Density == i, Ui.Accent, 13)) Density = (Density)i;
         y += 46;
         Ui.Caption("Optionen", x, y); y += 18;
-        float ow = (w - 12) / 3;
+        float ow = (w - 6) / 2;
         if (Ui.Segment(new Rectangle(x, y, ow, 28), LiveWeather ? "Echtwetter" : "Sim. Wetter", LiveWeather, Ui.Good, 12, LiveWeather ? "Aktuelles METAR von NOAA AWC (klicken: simuliertes Wetter)" : "Simuliertes Wetter (klicken: aktuelles METAR)")) LiveWeather = !LiveWeather;
-        if (Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Notfälle", Events, Ui.Bad, 12, "Gelegentliche PAN-PAN- und MAYDAY-Notfälle im Anflug")) Events = !Events;
-        if (cached && Ui.Segment(new Rectangle(x + 2 * ow + 12, y, ow, 28), "Neu laden", ForceReload, Ui.Warn, 12, "Flughafen-Layout erneut aus OpenStreetMap laden")) ForceReload = !ForceReload;
+        if (Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Winddrehung", WeatherChanges, Ui.Accent, 12, "Der Wind dreht während der Schicht, gelegentlich zieht eine Front durch – dann ist ein Pistenwechsel fällig")) WeatherChanges = !WeatherChanges;
+        y += 34;
+        if (Ui.Segment(new Rectangle(x, y, ow, 28), "Notfälle", Events, Ui.Bad, 12, "Gelegentliche PAN-PAN- und MAYDAY-Notfälle im Anflug")) Events = !Events;
+        if (cached && Ui.Segment(new Rectangle(x + ow + 6, y, ow, 28), "Neu laden", ForceReload, Ui.Warn, 12, "Flughafen-Layout erneut aus OpenStreetMap laden")) ForceReload = !ForceReload;
         if (Ui.Button(new Rectangle(x, r.Y + r.Height - 62, w, 44), "Tower übernehmen", primary: true, size: 17, key: "Enter"))
             StartRequested = a;
     }

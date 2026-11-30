@@ -35,6 +35,7 @@ public sealed partial class Simulation
     public Simulation(AirportLayout layout, AirportDatabase db, Weather wx, Density density, VoiceOutput voice, int? seed = null)
     {
         Rng = seed.HasValue ? new Random(seed.Value) : new Random();
+        _wxRng = seed.HasValue ? new Random(seed.Value * 7919 + 17) : new Random();   // own stream: weather on/off keeps the traffic identical
         L = layout; Apt = layout.Info; Db = db; Wx = wx; Voice = voice;
         L.RecordSplits = true;
         string city = Apt.City.Length > 0 ? Apt.City : Apt.Name;
@@ -49,8 +50,7 @@ public sealed partial class Simulation
         AppFreq = $"{Rng.Next(118, 136)}.{Rng.Next(0, 40) * 25:000}";
         ConfigureRunwaysForWind();
         // movements per hour: one mixed-mode runway handles ~35/h, parallel systems a lot more
-        int active = L.AllEnds.Count(e => e.Use != RunwayUse.Off);
-        float scale = (Apt.Large ? 1f : 0.7f) * (active >= 3 ? 2.0f : active == 2 ? 1.6f : 1f);
+        float scale = CapacityScale();
         float per = density switch { Density.Low => 6f, Density.High => 17f, _ => 11f };
         ArrPerHour = DepPerHour = per * scale;
         InitialTraffic();
@@ -66,8 +66,7 @@ public sealed partial class Simulation
         List<RunwayEnd> Group(RunwayEnd b) => ends.Where(e => e.Usable && MathF.Abs(Geo.AngleDiff(e.Heading, b.Heading)) < 25 && e.Rwy.Length >= 0.55f * b.Rwy.Length).ToList();
         // like real towers: among the directions within the wind limits (tailwind <= 5 kt, crosswind <= 20 kt)
         // take the one with the most runways; only in strong wind does the best headwind decide alone
-        float gust = Wx.Gust > Wx.Spd && Wx.Spd > 0 ? (float)Wx.Gust / Wx.Spd : 1f;
-        bool Within(RunwayEnd e) => Wx.Headwind(e.Heading) * gust >= -5f && MathF.Abs(Wx.Crosswind(e.Heading)) * gust <= 20f;
+        bool Within(RunwayEnd e) => WindWithin(e);
         var best = ends.Where(e => e.Usable).DefaultIfEmpty(ends[0])
             .OrderByDescending(e => Within(e))
             .ThenByDescending(e => Within(e) ? Group(e).Count : 0)
@@ -304,6 +303,7 @@ public sealed partial class Simulation
         }
         if (Log.Count > 400) Log.RemoveRange(0, 100);
 
+        if (WeatherChanges) WeatherTick();
         Spawner();
         TrackRequests();
         BuildUpcoming();

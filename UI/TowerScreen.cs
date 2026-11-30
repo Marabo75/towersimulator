@@ -820,7 +820,7 @@ public sealed partial class TowerScreen
 
     // ======================================================================== alerts
 
-    sealed record Alert(Aircraft Ac, string Title, string Detail, bool Severe, double Order);
+    sealed record Alert(Aircraft? Ac, string Title, string Detail, bool Severe, double Order, Action? Click = null);
     readonly List<Rectangle> _alertRects = new();
 
     /// <summary>
@@ -860,6 +860,10 @@ public sealed partial class TowerScreen
             else if (b.Blocker != a && since > 90)
                 list.Add(new Alert(a, $"{a.Callsign} steht seit {(int)since / 60}:{(int)since % 60:00}", $"wartet auf {b.Callsign} ({_sim.StatusOf(b)})", false, 50 - since / 100));
         }
+        if (_sim.RunwayChangeAdvice() is { } adv)
+            list.Add(new Alert(null, $"Pistenwechsel empfohlen – {adv}", $"Klick wechselt: {_sim.AdvicePlan}", false, -60, () => _sim.ChangeRunways()));
+        else if (_sim.WindTrend.Length > 0)
+            list.Add(new Alert(null, $"Front: Wind {_sim.WindTrend}", "Pistenrichtung beobachten – Wechsel, sobald die Rückenwindgrenze (5 kt) überschritten ist", false, 40));
         return list.OrderBy(x => x.Severe ? 0 : 1).ThenBy(x => x.Order).Take(4).ToList();
     }
 
@@ -892,7 +896,13 @@ public sealed partial class TowerScreen
             if (hov)
             {
                 Ui.MouseBlocked = true;
-                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { Ui.ClickConsumed = true; _sel = al.Ac; _cam = al.Ac.Pos; _previewAt = 0; }
+                if (al.Click != null) Ui.Tip("Klick: Pistenwechsel durchführen – rollende Abflüge erhalten neue Routen, Anflüge im Endteil landen noch in alter Richtung");
+                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed)
+                {
+                    Ui.ClickConsumed = true;
+                    if (al.Click != null) al.Click();
+                    else if (al.Ac != null) { _sel = al.Ac; _cam = al.Ac.Pos; _previewAt = 0; }
+                }
             }
             y += 48;
         }
@@ -964,7 +974,8 @@ public sealed partial class TowerScreen
             Ui.Tip(rule == "VMC" ? "Sichtwetterbedingungen" : rule == "IMC" ? "Instrumentenwetter (Sicht < 5 km oder Wolkenuntergrenze < 1500 ft)" : "Low Visibility Procedures (Sicht < 1500 m oder Wolken < 500 ft)");
         x += 32 + rw + 20;
         var wx = _sim.Wx;
-        Field("Wind", wx.Variable ? $"VRB/{wx.Spd}" : $"{wx.Dir:000}°/{wx.Spd}{(wx.Gust > 0 ? "G" + wx.Gust : "")}", Ui.Text1);
+        Field(_sim.WindTrend.Length > 0 ? "Wind · Front" : "Wind", wx.Variable ? $"VRB/{wx.Spd}" : $"{wx.Dir:000}°/{wx.Spd}{(wx.Gust > 0 ? "G" + wx.Gust : "")}", _sim.WindTrend.Length > 0 ? Ui.Warn : Ui.Text1,
+              tip: _sim.WindTrend.Length > 0 ? $"Front zieht durch: Wind {_sim.WindTrend}" : _sim.WeatherChanges ? "Wind kann sich während der Schicht ändern" : null);
         Field("QNH", $"{wx.Qnh}", Ui.Text1);
         Field("Temp", $"{wx.TempC:0}°", Ui.Text1);
 
@@ -1255,7 +1266,9 @@ public sealed partial class TowerScreen
         float x = r.X + 14, w = r.Width - 28, y = r.Y + 6;
         Ui.HLine(r.X, r.X + r.Width, r.Y - 2);
         Ui.Caption("Pistenbetrieb", x, y + 5);
-        if (Ui.Button(new Rectangle(x + w - 96, y, 96, 22), "nach Wind", size: 12, tip: "Pisten nach aktuellem Wind neu einteilen")) _sim.ConfigureRunwaysForWind();
+        var advice = _sim.RunwayChangeAdvice();
+        if (Ui.Button(new Rectangle(x + w - 110, y, 110, 22), advice != null ? "Pistenwechsel" : "nach Wind", primary: advice != null, size: 12,
+                      tip: advice != null ? $"{advice} – {_sim.AdvicePlan}" : "Pisten nach aktuellem Wind neu einteilen (rollende Abflüge erhalten neue Routen)")) _sim.ChangeRunways();
         y += 32;
         bool inactiveHeader = false;
         foreach (var e in ends)
@@ -1282,7 +1295,9 @@ public sealed partial class TowerScreen
             else
             {
                 Ui.Text(e.Ident, x, y + 2, 15, Ui.Text2, FontKind.Display);
-                Ui.Text($"{(tail ? "Rücken" : "Gegen")} {MathF.Abs(hw):0} · Seite {MathF.Abs(xw):0} kt", wx, y + 4, 11, tail && hw < -5 ? Ui.Warn : Ui.Text3);
+                int last = _sim.Traffic.Count(o => o.Phase is Phase.Final or Phase.Landing && o.Rwy == e);
+                if (last > 0) Ui.Text($"auslaufend · noch {last} Landung{(last > 1 ? "en" : "")}", wx, y + 4, 11, Ui.Warn, FontKind.Semi);
+                else Ui.Text($"{(tail ? "Rücken" : "Gegen")} {MathF.Abs(hw):0} · Seite {MathF.Abs(xw):0} kt", wx, y + 4, 11, tail && hw < -5 ? Ui.Warn : Ui.Text3);
             }
             bool arr = e.Arr, dep = e.Dep;
             var seg = new Rectangle(x + w - 118, y, 118, segH + 4);

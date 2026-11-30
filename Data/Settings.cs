@@ -8,6 +8,7 @@ public sealed class Settings
     public Density Density = Density.Medium;
     public bool LiveWeather = true;
     public bool Events = true;
+    public bool WeatherChanges = true;
     public bool Voice;
     public float MapLon = 10, MapY = float.NaN, MapZoom = 6;
     public string LastAirport = "";

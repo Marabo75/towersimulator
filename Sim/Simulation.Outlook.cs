@@ -37,6 +37,9 @@ public sealed partial class Simulation
             double eta = EtaSeconds(o);
             if (eta < w + occupy + 20) Need(eta + 45, $"Landung {o.Callsign}");   // after it has landed and vacated
         }
+        // after a runway change: the last arrivals of the old direction land first
+        foreach (var o in Traffic.Where(o => o.Phase == Phase.Final && o.Rwy != null && o.Rwy.Rwy != r && MathF.Abs(Geo.AngleDiff(o.Rwy.Heading, e.Heading)) > 150))
+            Need(EtaSeconds(o) + 20, $"Gegenanflug {o.Callsign}");
         // dependent runway: wait until the crossing arrivals have passed over the departure path
         foreach (var (o, t) in CrossingArrivals(e))
             if (t > -15 && t < w + occupy + 10) Need(t + 15, $"Anflug {o.Callsign} kreuzt");

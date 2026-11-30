@@ -36,6 +36,7 @@ public sealed class SaveGame
     public List<float[]> Splits = new();                        // runtime edge splits: [edge, x, y]
     public ShiftStats Stats = new();
     public bool EventsEnabled; public double NextEvent = -1;
+    public bool WeatherChanges; public float[] Wind = Array.Empty<float>(); public double NextTrend; public bool Front; public string WindTrend = ""; public int RunwayChanges;
 
     public sealed class WxDto
     {
@@ -123,6 +124,8 @@ public sealed partial class Simulation
             Wx = new SaveGame.WxDto { Dir = Wx.Dir, Spd = Wx.Spd, Gust = Wx.Gust, Qnh = Wx.Qnh, Variable = Wx.Variable, Live = Wx.Live, Visibility = Wx.Visibility, Raw = Wx.Raw, TempC = Wx.TempC },
         };
         g.Stats = Stats; g.EventsEnabled = EventsEnabled; g.NextEvent = _nextEvent;
+        g.WeatherChanges = WeatherChanges; g.NextTrend = _nextTrend; g.Front = _front; g.WindTrend = WindTrend; g.RunwayChanges = RunwayChanges;
+        if (!float.IsNaN(_wDir)) g.Wind = new[] { _wDir, _wSpd, _tDir, _tSpd, _rDir, _rSpd, _pubDir, _pubSpd, (float)Math.Min(T - _pubT, 1e6) };
         foreach (var (ei, p) in L.Splits) g.Splits.Add(new[] { ei, p.X, p.Y });
         foreach (var e in L.AllEnds) g.RunwayUse[e.Ident] = e.Use;
         foreach (var (r, v) in _lastTakeoff) g.LastTakeoff[r.Name] = new[] { v.t, (double)(int)v.w };
@@ -185,6 +188,8 @@ public sealed partial class Simulation
         Station = g.Station; DepFreq = g.DepFreq; AppFreq = g.AppFreq; Atis = g.Atis; ArrPerHour = g.ArrPerHour; DepPerHour = g.DepPerHour;
         _nextArr = g.NextArr; _nextDep = g.NextDep; _nextId = g.NextId;
         Stats = g.Stats ?? new ShiftStats(); EventsEnabled = g.EventsEnabled; _nextEvent = g.NextEvent;
+        WeatherChanges = g.WeatherChanges; _nextTrend = g.NextTrend; _front = g.Front; WindTrend = g.WindTrend ?? ""; RunwayChanges = g.RunwayChanges;
+        if (g.Wind is { Length: 9 } w) { _wDir = w[0]; _wSpd = w[1]; _tDir = w[2]; _tSpd = w[3]; _rDir = w[4]; _rSpd = w[5]; _pubDir = (int)w[6]; _pubSpd = (int)w[7]; _pubT = T - Math.Min(w[8], 1e6f); }
         foreach (var c in g.UsedCallsigns) _usedCallsigns.Add(c);
         foreach (var e in L.AllEnds) e.Use = g.RunwayUse.GetValueOrDefault(e.Ident, RunwayUse.Off);
         foreach (var (name, v) in g.LastTakeoff)

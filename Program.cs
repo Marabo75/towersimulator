@@ -83,6 +83,7 @@ public static class Program
                     {
                         if (bootTask.IsFaulted) { error = bootTask.Exception?.GetBaseException().Message; DrawStatus("Fehler beim Laden der Grunddaten: " + error + "\nInternetverbindung prüfen und neu starten.", false); break; }
                         worldScreen = new WorldMapScreen(db!, world!, persist ? settings : null);
+                        if (ArgVal(args, "--pick") is string pk && db!.Airports.FirstOrDefault(a => a.Code == pk) is { } pa) worldScreen.Focus(pa);
                         screen = Screen.World;
                         goto case Screen.World;
                     }
@@ -102,7 +103,7 @@ public static class Program
                         error = null;
                         loadDensity = density;
                         if (persist) { worldScreen.Store(settings); settings.Save(); }
-                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, voice, cts.Token));
+                        loadTask = Task.Run(() => LoadAirport(apt, db!, density, force, live, worldScreen.Events, worldScreen.WeatherChanges, voice, cts.Token));
                         screen = Screen.Loading;
                     }
                     else if (worldScreen.LoadRequested != null)
@@ -135,6 +136,7 @@ public static class Program
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
                         if (args.Contains("--menu")) tower.DebugMenu();
                         if (args.Contains("--plan")) tower.DebugPlan(0.5f);
+                        if (ArgVal(args, "--wxnow") is string wn && wn.Split('/') is [var wnd, var wns]) { loadTask.Result.WeatherChanges = true; loadTask.Result.NewTrend(int.Parse(wnd), int.Parse(wns), 1); }
                         if (ArgVal(args, "--focus") is string fcs) tower.DebugFocusOn(fcs, 1.4f);
                         if (ArgVal(args, "--zoom") is string z) tower.DebugFocus(float.Parse(z, System.Globalization.CultureInfo.InvariantCulture), args.Contains("--select"));
                         screen = Screen.Tower;
@@ -197,7 +199,7 @@ public static class Program
         return new Simulation(layout, db, voice, g);
     }
 
-    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, VoiceOutput voice, CancellationToken ct)
+    static async Task<Simulation> LoadAirport(AirportInfo apt, AirportDatabase db, Density density, bool force, bool live, bool events, bool weather, VoiceOutput voice, CancellationToken ct)
     {
         var rng = new Random();
         SetStatus($"{apt.Code} – {apt.Name}\nHole aktuelles Wetter (METAR) …");
@@ -208,7 +210,7 @@ public static class Program
         SetStatus($"{apt.Code} – {apt.Name}\nBaue Rollweg-Netz und Parkpositionen …");
         var layout = LayoutBuilder.Build(apt, osm);
         SetStatus($"{apt.Code} – {apt.Name}\nErzeuge Verkehr …");
-        return new Simulation(layout, db, wx, density, voice) { EventsEnabled = events };
+        return new Simulation(layout, db, wx, density, voice) { EventsEnabled = events, WeatherChanges = weather };
     }
 
     public static (double s, double w, double n, double e) BoundingBox(AirportInfo apt)
