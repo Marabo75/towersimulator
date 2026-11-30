@@ -15,7 +15,9 @@ public sealed partial class Simulation
     readonly HashSet<string> _liveSeen = new();
     readonly Queue<LiveAc> _liveDepPool = new();
     double _lastLiveArr = -1e9;
-    public int LiveArrivals;
+    public int LiveArrivals, LiveDropped;
+    readonly HashSet<Aircraft> _liveNoRoute = new();
+    double _nextRouteCheck;
 
     /// <summary>Live arrivals are flowing: the simulated arrival generator pauses.</summary>
     public bool LiveActive => LiveFeed != null && LiveFeed.Ok && (_liveQueue.Count > 0 || T - _lastLiveArr < 600);
@@ -35,9 +37,31 @@ public sealed partial class Simulation
         {
             var (at, first, ac) = _liveQueue[i];
             if (at > T) continue;
-            if (TrySpawnArrival(ac)) { _liveQueue.RemoveAt(i--); _lastLiveArr = T; LiveArrivals++; continue; }
-            if (T - first > 900) { _usedCallsigns.Remove(ac.Callsign); _liveQueue.RemoveAt(i--); continue; }   // never found a gap
+            if (TrySpawnArrival(ac)) { _liveQueue.RemoveAt(i--); _lastLiveArr = T; LiveArrivals++; if (ac.OtherAirport.Length == 0) _liveNoRoute.Add(ac); continue; }
+            if (T - first > 900) { _usedCallsigns.Remove(ac.Callsign); _liveQueue.RemoveAt(i--); _liveNoRoute.Remove(ac); LiveDropped++; continue; }   // never found a gap
             _liveQueue[i] = (T + 15, first, ac);
+        }
+        if (T >= _nextRouteCheck && _liveNoRoute.Count > 0) ApplyRoutes();
+    }
+
+    /// <summary>
+    /// Origin / destination from the route lookup (adsbdb.com), once the answer is there. Only routes that start or end
+    /// here are believed; an airline the game does not know gets its radio callsign ("SPEEDBIRD") from the lookup.
+    /// </summary>
+    void ApplyRoutes()
+    {
+        _nextRouteCheck = T + 5;
+        foreach (var ac in _liveNoRoute.ToList())
+        {
+            if (ac.Phase == Phase.Gone) { _liveNoRoute.Remove(ac); continue; }
+            if (!LiveTraffic.RouteLooked(ac.Callsign)) continue;
+            _liveNoRoute.Remove(ac);
+            if (LiveTraffic.RouteOf(ac.Callsign) is not var (from, to, tele)) continue;
+            if (ac.IsArrival && to == Apt.Code) ac.OtherAirport = from;
+            else if (!ac.IsArrival && from == Apt.Code) ac.OtherAirport = to;
+            string cs = ac.Callsign;
+            if (ac.Airline == null && tele.Length > 1 && cs.Length > 3 && char.IsLetter(cs[2]) && char.IsDigit(cs[3]))
+                ac.Spoken = char.ToUpperInvariant(tele[0]) + tele[1..].ToLowerInvariant() + " " + Phrase.Spell(cs[3..]);
         }
     }
 
@@ -89,6 +113,8 @@ public sealed partial class Simulation
         ac.Squawk = $"{Rng.Next(1, 8)}{Rng.Next(0, 8)}{Rng.Next(0, 8)}{Rng.Next(0, 8)}";
         ac.OtherAirport = "";   // the open data has no reliable origin / destination
         _usedCallsigns.Add(cs);
+        _liveNoRoute.Add(ac);
+        LiveFeed?.LookupRoutes(new[] { cs });
         return ac;
     }
 
@@ -103,6 +129,7 @@ public sealed partial class Simulation
             var st = NearestStand(ac.Type, L.Proj.ToLocal(a.Lat, a.Lon));
             if (st == null) { _usedCallsigns.Remove(ac.Callsign); continue; }
             ac.Stand = st; st.Occupant = ac;
+            _liveNoRoute.Add(ac);
             Traffic.Add(ac);
             return ac;
         }

@@ -13,7 +13,7 @@ public sealed record LiveAc(string Hex, string Callsign, string Reg, string Type
 /// </summary>
 public sealed class LiveTraffic : IDisposable
 {
-    public const string Attribution = "ADS-B: adsb.lol (ODbL)";
+    public const string Attribution = "ADS-B: adsb.lol (ODbL) · Routen: adsbdb.com";
     public readonly double Lat, Lon;
     public readonly float RadiusNm;
     volatile List<LiveAc>? _snap;
@@ -91,6 +91,57 @@ public sealed class LiveTraffic : IDisposable
                 double.IsNaN(rate) ? 0 : (int)rate, Str("category")));
         }
         return list;
+    }
+
+    // ------------------------------------------------------------------ routes (adsbdb.com, free, no key)
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string from, string to, string tele)?> Routes = new();
+    readonly System.Collections.Concurrent.ConcurrentQueue<string> _lookups = new();
+    int _lookupBusy;
+
+    /// <summary>Known route of a callsign (null: not looked up yet or unknown).</summary>
+    public static (string from, string to, string tele)? RouteOf(string callsign) => Routes.TryGetValue(callsign, out var r) ? r : null;
+    public static bool RouteLooked(string callsign) => Routes.ContainsKey(callsign);
+    public int PendingLookups => _lookups.Count + Volatile.Read(ref _lookupBusy);
+
+    /// <summary>Looks up origin and destination of these callsigns in the background (each only once).</summary>
+    public void LookupRoutes(IEnumerable<string> callsigns)
+    {
+        foreach (var cs in callsigns) if (!Routes.ContainsKey(cs)) _lookups.Enqueue(cs);
+        if (Interlocked.CompareExchange(ref _lookupBusy, 1, 0) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (_lookups.TryDequeue(out var cs) && !_cts.IsCancellationRequested)
+                {
+                    if (Routes.ContainsKey(cs)) continue;
+                    try { Routes[cs] = await FetchRouteAsync(cs, _cts.Token); }
+                    catch (HttpRequestException) { Routes[cs] = null; }
+                    catch (Exception) when (!_cts.IsCancellationRequested) { Routes[cs] = null; }
+                    await Task.Delay(150, _cts.Token);   // gentle: far below the service's limit
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally { Volatile.Write(ref _lookupBusy, 0); }
+        });
+    }
+
+    static async Task<(string from, string to, string tele)?> FetchRouteAsync(string callsign, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+        using var resp = await DataStore.Http.GetAsync($"https://api.adsbdb.com/v0/callsign/{Uri.EscapeDataString(callsign)}", cts.Token);
+        if (!resp.IsSuccessStatusCode) return null;
+        await using var s = await resp.Content.ReadAsStreamAsync(cts.Token);
+        using var doc = await JsonDocument.ParseAsync(s, cancellationToken: cts.Token);
+        if (!doc.RootElement.TryGetProperty("response", out var r) || r.ValueKind != JsonValueKind.Object ||
+            !r.TryGetProperty("flightroute", out var fr) || fr.ValueKind != JsonValueKind.Object) return null;
+        string Icao(string k) => fr.TryGetProperty(k, out var a) && a.ValueKind == JsonValueKind.Object &&
+                                 a.TryGetProperty("icao_code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+        string from = Icao("origin"), to = Icao("destination");
+        string tele = fr.TryGetProperty("airline", out var al) && al.ValueKind == JsonValueKind.Object && al.TryGetProperty("callsign", out var tc) && tc.ValueKind == JsonValueKind.String ? tc.GetString()! : "";
+        return from.Length == 4 && to.Length == 4 ? (from, to, tele) : null;
     }
 
     public void Dispose() { _cts.Cancel(); }

@@ -2,6 +2,8 @@ namespace TowerSim;
 
 public enum Wake { L, M, H, J }
 
+public enum EngineMount { Wing, Rear, WingProp, NoseProp, WingAndTail }
+
 public sealed record AircraftType(
     string Icao, string Name, Wake Wake,
     float SpanM, float LengthM,
@@ -68,9 +70,95 @@ public static class AircraftDb
         new("PC12", "Pilatus PC-12",        Wake.L, 16.3f, 14.4f, 85, 80, 2.0f, 1500, false),
         new("C172", "Cessna 172",           Wake.L, 11.0f, 8.3f, 65, 55, 1.6f, 700, false),
         new("P28A", "Piper PA-28",          Wake.L, 10.7f, 7.3f, 65, 60, 1.6f, 650, false),
+        // more types seen in live traffic (not in the simulated airline fleets)
+        new("A318", "Airbus A318",          Wake.M, 34.1f, 31.4f, 125, 135, 2.1f, 3000, true),
+        new("A19N", "Airbus A319neo",       Wake.M, 35.8f, 33.8f, 128, 138, 2.1f, 3000, true),
+        new("A306", "Airbus A300-600",      Wake.H, 44.8f, 54.1f, 135, 150, 1.7f, 2200, true),
+        new("A310", "Airbus A310",          Wake.H, 43.9f, 46.7f, 135, 150, 1.7f, 2300, true),
+        new("A343", "Airbus A340-300",      Wake.H, 60.3f, 63.7f, 140, 155, 1.5f, 1800, true),
+        new("A346", "Airbus A340-600",      Wake.H, 63.5f, 75.4f, 150, 165, 1.4f, 1700, true),
+        new("B736", "Boeing 737-600",       Wake.M, 34.3f, 31.2f, 130, 140, 2.0f, 2800, true),
+        new("B737", "Boeing 737-700",       Wake.M, 35.8f, 33.6f, 135, 145, 2.0f, 2800, true),
+        new("B733", "Boeing 737-300",       Wake.M, 28.9f, 33.4f, 135, 145, 1.9f, 2400, true),
+        new("B734", "Boeing 737-400",       Wake.M, 28.9f, 36.4f, 138, 148, 1.9f, 2300, true),
+        new("B37M", "Boeing 737 MAX 7",     Wake.M, 35.9f, 35.6f, 140, 145, 2.1f, 2900, true),
+        new("B3XM", "Boeing 737 MAX 10",    Wake.M, 35.9f, 43.8f, 150, 155, 1.8f, 2300, true),
+        new("B753", "Boeing 757-300",       Wake.M, 38.0f, 54.4f, 142, 150, 1.9f, 2800, true),
+        new("B762", "Boeing 767-200",       Wake.H, 47.6f, 48.5f, 135, 150, 1.8f, 2600, true),
+        new("B764", "Boeing 767-400ER",     Wake.H, 51.9f, 61.4f, 145, 160, 1.6f, 2300, true),
+        new("B712", "Boeing 717-200",       Wake.M, 28.4f, 37.8f, 135, 140, 2.0f, 2700, true),
+        new("MD82", "McDonnell Douglas MD-82", Wake.M, 32.9f, 45.1f, 135, 145, 1.8f, 2300, true),
+        new("MD83", "McDonnell Douglas MD-83", Wake.M, 32.9f, 45.1f, 135, 145, 1.8f, 2300, true),
+        new("E170", "Embraer 170",          Wake.M, 26.0f, 29.9f, 125, 130, 2.1f, 2800, true),
+        new("E290", "Embraer 190-E2",       Wake.M, 33.7f, 36.2f, 128, 135, 2.1f, 2800, true),
+        new("E145", "Embraer ERJ-145",      Wake.M, 20.0f, 29.9f, 130, 135, 2.0f, 2600, true),
+        new("E135", "Embraer ERJ-135",      Wake.M, 20.0f, 26.3f, 125, 130, 2.1f, 2700, true),
+        new("CRJ2", "Bombardier CRJ200",    Wake.M, 21.2f, 26.8f, 140, 140, 2.0f, 2600, true),
+        new("CRJ7", "Bombardier CRJ700",    Wake.M, 23.2f, 32.5f, 135, 140, 2.0f, 2700, true),
+        new("CRJX", "Bombardier CRJ1000",   Wake.M, 26.2f, 39.1f, 138, 145, 1.9f, 2600, true),
+        new("F100", "Fokker 100",           Wake.M, 28.1f, 35.5f, 130, 135, 1.9f, 2400, true),
+        new("F70",  "Fokker 70",            Wake.M, 28.1f, 30.9f, 125, 130, 2.0f, 2500, true),
+        new("B462", "BAe 146-200",          Wake.M, 26.3f, 28.6f, 115, 120, 1.7f, 1800, true),
+        new("RJ85", "Avro RJ85",            Wake.M, 26.3f, 28.6f, 115, 120, 1.8f, 1900, true),
+        new("RJ1H", "Avro RJ100",           Wake.M, 26.3f, 31.0f, 120, 125, 1.7f, 1800, true),
+        new("AT72", "ATR 72",               Wake.M, 27.1f, 27.2f, 110, 110, 1.8f, 1400, false),
+        new("AT75", "ATR 72-500",           Wake.M, 27.1f, 27.2f, 110, 110, 1.8f, 1400, false),
+        new("AT45", "ATR 42-500",           Wake.M, 24.6f, 22.7f, 105, 105, 2.0f, 1600, false),
+        new("AT43", "ATR 42-300",           Wake.M, 24.6f, 22.7f, 105, 105, 1.9f, 1500, false),
+        new("DH8A", "De Havilland Dash 8-100", Wake.M, 25.9f, 22.3f, 100, 100, 2.0f, 1600, false),
+        new("DH8C", "De Havilland Dash 8-300", Wake.M, 27.4f, 25.7f, 105, 105, 2.0f, 1600, false),
+        new("SF34", "Saab 340",             Wake.M, 21.4f, 19.7f, 110, 110, 2.0f, 1800, false),
+        new("D328", "Dornier 328",          Wake.M, 21.0f, 21.3f, 110, 110, 2.0f, 1800, false),
+        new("BE20", "Beechcraft King Air 200", Wake.L, 16.6f, 13.4f, 100, 95, 2.2f, 2400, false),
+        new("B350", "Beechcraft King Air 350", Wake.L, 17.7f, 14.2f, 100, 95, 2.2f, 2400, false),
+        new("C208", "Cessna 208 Caravan",   Wake.L, 15.9f, 12.7f, 75, 70, 1.8f, 1000, false),
+        new("TBM9", "Daher TBM 940",        Wake.L, 12.8f, 10.7f, 85, 90, 2.3f, 2000, false),
+        new("SR22", "Cirrus SR22",          Wake.L, 11.7f, 7.9f, 80, 70, 1.8f, 1200, false),
+        new("DA40", "Diamond DA40",         Wake.L, 11.9f, 8.1f, 70, 60, 1.6f, 900, false),
+        new("DA42", "Diamond DA42",         Wake.L, 13.6f, 8.6f, 80, 70, 1.8f, 1300, false),
+        new("C25A", "Cessna Citation CJ2",  Wake.L, 15.1f, 14.3f, 110, 105, 2.4f, 3500, true),
+        new("C25B", "Cessna Citation CJ3",  Wake.L, 16.3f, 15.6f, 110, 105, 2.4f, 3500, true),
+        new("C25C", "Cessna Citation CJ4",  Wake.M, 15.5f, 16.3f, 115, 110, 2.4f, 3800, true),
+        new("C68A", "Cessna Citation Latitude", Wake.M, 22.1f, 19.0f, 110, 110, 2.3f, 3800, true),
+        new("C700", "Cessna Citation Longitude", Wake.M, 21.0f, 22.3f, 115, 115, 2.3f, 3800, true),
+        new("E50P", "Embraer Phenom 100",   Wake.L, 12.3f, 12.8f, 105, 100, 2.4f, 3000, true),
+        new("E55P", "Embraer Phenom 300",   Wake.M, 16.2f, 15.9f, 110, 105, 2.4f, 3500, true),
+        new("PC24", "Pilatus PC-24",        Wake.M, 17.0f, 16.9f, 105, 100, 2.4f, 3500, true),
+        new("CL60", "Bombardier Challenger 650", Wake.M, 19.6f, 20.9f, 125, 125, 2.2f, 3500, true),
+        new("GLF4", "Gulfstream IV",        Wake.M, 23.7f, 26.9f, 130, 130, 2.2f, 3500, true),
+        new("GLF5", "Gulfstream V",         Wake.M, 28.5f, 29.4f, 130, 130, 2.2f, 3500, true),
+        new("GL5T", "Bombardier Global 5000", Wake.M, 28.7f, 29.5f, 125, 125, 2.2f, 3500, true),
+        new("GLEX", "Bombardier Global Express", Wake.M, 28.7f, 30.3f, 125, 125, 2.2f, 3500, true),
+        new("GL7T", "Bombardier Global 7500", Wake.M, 31.7f, 33.8f, 125, 125, 2.2f, 3500, true),
+        new("FA7X", "Dassault Falcon 7X",   Wake.M, 26.2f, 23.2f, 115, 115, 2.3f, 3500, true),
+        new("F2TH", "Dassault Falcon 2000", Wake.M, 21.4f, 20.2f, 115, 115, 2.3f, 3500, true),
+        new("F900", "Dassault Falcon 900",  Wake.M, 19.3f, 20.2f, 115, 115, 2.3f, 3500, true),
+        new("LJ35", "Learjet 35",           Wake.M, 12.0f, 14.8f, 130, 130, 2.4f, 4000, true),
+        new("LJ45", "Learjet 45",           Wake.M, 14.6f, 17.7f, 125, 125, 2.4f, 4000, true),
+        new("LJ75", "Learjet 75",           Wake.M, 15.5f, 17.7f, 125, 125, 2.4f, 4000, true),
     }.ToDictionary(t => t.Icao);
 
     public static AircraftType Get(string icao) => Types.TryGetValue(icao, out var t) ? t : Types["A320"];
+
+    static readonly HashSet<string> RearJets = new() { "CRJ2", "CRJ7", "CRJ9", "CRJX", "E135", "E145", "C56X", "CL35", "CL60", "GLF4", "GLF5", "GLF6",
+        "GL5T", "GLEX", "GL7T", "FA7X", "F2TH", "F900", "LJ35", "LJ45", "LJ75", "C25A", "C25B", "C25C", "C68A", "C700", "E50P", "E55P", "PC24",
+        "F100", "F70", "MD82", "MD83", "B712" };
+    static readonly HashSet<string> NoseProps = new() { "PC12", "C172", "P28A", "C208", "TBM9", "SR22", "DA40" };
+    static readonly HashSet<string> Quads = new() { "A388", "B744", "B748", "A343", "A346", "B462", "RJ85", "RJ1H" };
+    static readonly HashSet<string> HighWing = new() { "AT72", "AT75", "AT76", "AT45", "AT43", "DH8A", "DH8C", "DH8D", "C172", "C208", "B462", "RJ85", "RJ1H", "D328" };
+
+    /// <summary>Where the engines sit, and how many (for drawing).</summary>
+    public static (EngineMount mount, int count) EnginesOf(AircraftType t)
+    {
+        if (t.Icao == "MD11") return (EngineMount.WingAndTail, 3);
+        if (t.Icao is "FA7X" or "F900") return (EngineMount.Rear, 3);
+        if (RearJets.Contains(t.Icao)) return (EngineMount.Rear, 2);
+        if (NoseProps.Contains(t.Icao)) return (EngineMount.NoseProp, 1);
+        if (!t.Jet) return (EngineMount.WingProp, 2);
+        return (EngineMount.Wing, Quads.Contains(t.Icao) ? 4 : 2);
+    }
+
+    public static bool IsHighWing(AircraftType t) => HighWing.Contains(t.Icao);
 }
 
 public sealed record Airline(string Icao, string Callsign, string Name, string Country, string Continent, string[] Fleet, bool Global = false, bool Cargo = false);

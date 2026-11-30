@@ -46,6 +46,44 @@ public sealed partial class Simulation
         return (w, why);
     }
 
+    /// <summary>
+    /// Seconds until <paramref name="ac"/> can be cleared to cross the runway ahead and the reason ("" = now). The same
+    /// rules as the penalties: no take-off rolling or cleared towards the crossing point, the runway not occupied, and the
+    /// next landing on that runway still beyond the limit (1.5 NM, LVP 3 NM) and far enough out to cross and clear first.
+    /// </summary>
+    public (double wait, string why) CrossingOutlook(Aircraft ac)
+    {
+        var h = NextHold(ac);
+        if (h == null || h.LineUp || ac.Route == null) return (0, "");
+        var r = h.Rwy;
+        double w = 0; string why = "";
+        void Need(double s, string reason) { if (s > w + 0.5) { w = s; why = reason; } }
+
+        if (CrossingConflict(ac, h) is { } c)
+            Need(c.Phase == Phase.TakeoffRoll ? 25 : c.Phase == Phase.Landing ? 35 : 60, c.Phase == Phase.Landing ? $"Landung {c.Callsign}" : $"Start {c.Callsign}");
+
+        // time until the tail has left the runway pavement on the far side, plus the reaction to the clearance
+        float speed = Lvp ? 5.2f : 7.5f;
+        float off = h.S;
+        bool on = false;
+        for (float s = h.S; s < MathF.Min(ac.Route.Length, h.S + 600); s += 5)
+        {
+            bool p = r.OnPavement(ac.Route.PointAt(s));
+            if (p) on = true;
+            else if (on) { off = s; break; }
+        }
+        double cross = 10 + Math.Max(0, off + ac.Type.LengthM - ac.S) / speed;
+        float limitNm = Lvp ? 3f : 1.5f;
+        foreach (var o in Traffic.Where(o => o.Phase == Phase.Final && o.Rwy?.Rwy == r).OrderBy(o => o.Dist))
+        {
+            double eta = EtaSeconds(o);
+            double atLimit = eta - limitNm * Geo.Nm / MathF.Max(o.Speed, 50);   // seconds until it passes the clearance limit
+            if (atLimit > w && eta > w + cross + 20) break;                      // we are across before it lands
+            Need(eta + 40, $"Landung {o.Callsign}");                             // after it has landed and rolled past
+        }
+        return (w, why);
+    }
+
     /// <summary>Arrivals whose final cuts the departure path of <paramref name="e"/>, with their seconds to the crossing point.</summary>
     IEnumerable<(Aircraft ac, float t)> CrossingArrivals(RunwayEnd e)
     {

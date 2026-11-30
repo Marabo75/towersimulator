@@ -45,7 +45,7 @@ Voraussetzung: .NET 10 Runtime, Internetverbindung beim ersten Laden eines Flugh
 | Weltkarte (Küsten, Grenzen) | Natural Earth (Public Domain) |
 | Aktuelles Wetter (Wind, QNH, METAR) | NOAA Aviation Weather Center |
 | Live-Verkehr (Option „Echt (live)“): Positionen, Rufzeichen, Typen | adsb.lol Open Data (ODbL 1.0); nur Typen aus der Typenliste werden übernommen |
-| Flugzeugtypen | 43 reale Typen mit echten Abmessungen, Wirbelschleppenkategorie, Anflug- und Rotationsgeschwindigkeit |
+| Flugzeugtypen | über 100 reale Typen mit echten Abmessungen, Wirbelschleppenkategorie, Anflug- und Rotationsgeschwindigkeit |
 | Airlines | ~95 echte Airlines mit ICAO-Kennung, Rufzeichen und typischer Flotte, je nach Region gewichtet |
 
 Alle Downloads werden in `%LOCALAPPDATA%\TowerSim` zwischengespeichert. Ein Flughafenlayout wird nur
@@ -138,10 +138,20 @@ der sich im Umkreis von 60 NM im Sinkflug auf den Platz zubewegt, meldet sich mi
 etwa dann auf dem 10-NM-Endanflug, wenn er dort wirklich ankäme; ab da übernimmst du. Flugzeuge, die beim Start am
 Boden stehen, belegen die Parkposition, die ihrer echten Position am nächsten liegt, und werden zu Abflügen.
 - Abgerufen wird alle 2 Minuten, gesendet wird nur die Position des Flughafens.
-- Herkunft und Ziel enthalten die offenen Daten nicht verlässlich, sie bleiben „—“.
+- Herkunft, Ziel und das Funkrufzeichen unbekannter Airlines kommen aus der freien Routendatenbank [adsbdb.com](https://www.adsbdb.com); ist ein Flug dort nicht bekannt, bleibt „—“.
 - Nachts, bei Nachtflugverbot, ohne Internet oder wenn der Dienst sein Tageslimit erreicht, füllt simulierter
   Verkehr auf. Das Badge „LIVE“ unter dem Stationsnamen zeigt den Status (Tooltip: Anzahl Flugzeuge, Live-Anflüge).
 - Ein geladener Spielstand läuft mit simuliertem Verkehr weiter.
+
+**Kreuzungsprognose:** Meldet ein Flugzeug „request crossing“, zeigt sein Kontrollstreifen „Kreuzen jetzt möglich“
+oder „Kreuzen in m:ss (Landung …/Start …)“. Die Prognose rechnet mit den Strafpunktregeln: kein Start auf den
+Kreuzungspunkt zu, die nächste Landung noch jenseits von 1,5 NM (LVP 3 NM) und weit genug draußen, dass das Flugzeug
+die Bahn vorher verlassen hat.
+
+**Flugzeuge** werden aus ihren echten Proportionen gezeichnet: Rumpf, gepfeilte Flügel, Leitwerk und die Triebwerke
+dort, wo der Typ sie hat (unter den Flügeln, am Heck, Propeller an Flügel oder Nase, Mitteltriebwerk der MD-11,
+Vierstrahler). Aus der Nähe kommen Cockpitscheiben, Positionslichter (rot links, grün rechts), Beacon bei laufenden
+Triebwerken und Strobes auf der Piste dazu.
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder

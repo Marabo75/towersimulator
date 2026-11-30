@@ -600,7 +600,7 @@ public sealed partial class TowerScreen
             float sh = a.Airborne ? Math.Clamp(a.Alt / 250f, 3, 14) : MathF.Max(1.5f, 0.6f * _scale);
             DrawShape(a, new Color(0, 0, 0, a.Airborne ? 55 : 80), k, new Vector2(sh, sh * 1.2f));
             DrawShape(a, Ui.Lerp(col, Color.Black, 0.55f), k * 1.08f, Vector2.Zero);
-            DrawShape(a, col, k, Vector2.Zero);
+            DrawShape(a, col, k, Vector2.Zero, solid: false);
             if (a.Request != Req.None && !a.Standby)
             {
                 float rr = MathF.Max(12, lenPx * k * 0.7f) + pulse * 4;
@@ -644,30 +644,13 @@ public sealed partial class TowerScreen
             Ui.Tip($"{_hover.Callsign} · {_hover.Type.Name} · {_sim.StatusOf(_hover)}");
     }
 
-    void DrawShape(Aircraft a, Color col, float k, Vector2 shift)
+    /// <summary>Aircraft drawing (see <see cref="AircraftArt"/>); solid = one colour for shadow and outline.</summary>
+    void DrawShape(Aircraft a, Color col, float k, Vector2 shift, bool solid = true)
     {
-        float Lm = a.Type.LengthM * k, Wm = a.Type.SpanM * k;
         var f = Geo.HeadingVec(a.Heading);
         var r = new Vector2(f.Y, -f.X);
-        Vector2 P(float x, float y) => W2S(a.Pos + r * x + f * y) + shift;
-        float fw = MathF.Max(Lm * 0.055f, 1.2f * k);
-        // fuselage with rounded nose
-        Raylib.DrawTriangle(P(-fw, 0.5f * Lm - fw * 2.2f), P(0, 0.5f * Lm), P(fw, 0.5f * Lm - fw * 2.2f), col);
-        Raylib.DrawTriangle(P(-fw, 0.5f * Lm - fw * 2.2f), P(-fw * 0.7f, 0.5f * Lm - fw * 0.8f), P(0, 0.5f * Lm), col);
-        Raylib.DrawTriangle(P(fw, 0.5f * Lm - fw * 2.2f), P(0, 0.5f * Lm), P(fw * 0.7f, 0.5f * Lm - fw * 0.8f), col);
-        var a1 = P(-fw, 0.5f * Lm - fw * 2.2f); var b1 = P(fw, 0.5f * Lm - fw * 2.2f);
-        var c1 = P(fw * 0.5f, -0.5f * Lm); var d1 = P(-fw * 0.5f, -0.5f * Lm);
-        Raylib.DrawTriangle(a1, b1, c1, col); Raylib.DrawTriangle(a1, c1, d1, col);
-        // wings (swept for jets) and tailplane
-        float rootF = 0.12f * Lm, rootA = -0.06f * Lm, tipF = -0.10f * Lm, tipA = -0.17f * Lm;
-        if (!a.Type.Jet) { tipF = 0.08f * Lm; tipA = 0.0f; rootF = 0.12f * Lm; rootA = -0.02f * Lm; }
-        foreach (int s in new[] { -1, 1 })
-        {
-            var w1 = P(s * fw, rootF); var w2 = P(s * Wm / 2, tipF); var w3 = P(s * Wm / 2, tipA); var w4 = P(s * fw, rootA);
-            Raylib.DrawTriangle(w1, w2, w3, col); Raylib.DrawTriangle(w1, w3, w4, col);
-            var t1 = P(s * fw * 0.6f, -0.36f * Lm); var t2 = P(s * Wm * 0.17f, -0.46f * Lm); var t3 = P(s * Wm * 0.17f, -0.50f * Lm); var t4 = P(s * fw * 0.6f, -0.48f * Lm);
-            Raylib.DrawTriangle(t1, t2, t3, col); Raylib.DrawTriangle(t1, t3, t4, col);
-        }
+        Vector2 Map(Vector2 v) => W2S(a.Pos + r * v.X + f * v.Y) + shift;
+        AircraftArt.Draw(a.Type, Map, k, col, solid, _scale * k, a.Phase, Raylib.GetTime() + a.Id * 0.37, a.Moving);
     }
 
     /// <summary>Scale bar, wind rose, pause banner and attribution on top of the map.</summary>
@@ -1143,6 +1126,11 @@ public sealed partial class TowerScreen
         {
             var (ow, owhy) = _sim.TakeoffOutlook(a);
             st += ow < 1 ? " · Start jetzt möglich" : $" · frei in {(int)ow / 60}:{(int)ow % 60:00} ({owhy})";
+        }
+        if (a.Request == Req.Crossing)
+        {
+            var (xwait, xwhy) = _sim.CrossingOutlook(a);
+            st += xwait < 1 ? " · Kreuzen jetzt möglich" : $" · Kreuzen in {(int)xwait / 60}:{(int)xwait % 60:00} ({xwhy})";
         }
         Ui.Text(Ui.Fit(st, sr.Width - 24, 14, req ? FontKind.Semi : FontKind.Sans), x, sr.Y + 40, 14, req ? Ui.Warn : Ui.Text1, req ? FontKind.Semi : FontKind.Sans);
         if (hov && Raylib.IsMouseButtonPressed(MouseButton.Left))

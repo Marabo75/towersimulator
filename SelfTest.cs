@@ -254,7 +254,11 @@ public static class SelfTest
                         }
                     case Req.Crossing:
                         var h = sim.NextHold(ac);
-                        if (h != null && sim.CrossingConflict(ac, h) == null &&
+                        // --xoutlook: decide by the crossing outlook the player sees on the strip
+                        if (args.Contains("--xoutlook") && sim.T - ac.RequestTime > 120 && (int)(sim.T - ac.RequestTime) % 60 < 4)
+                            Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} XWAIT {ac.Callsign} {(int)(sim.T - ac.RequestTime)}s rwy={h?.Rwy.Name} {sim.CrossingOutlook(ac)}");
+                        if (args.Contains("--xoutlook") ? sim.CrossingOutlook(ac).wait < 1 :
+                            h != null && sim.CrossingConflict(ac, h) == null &&
                             !sim.Traffic.Any(o => o.Phase == Phase.Final && o.Rwy!.Rwy == h.Rwy && o.Dist < (sim.Lvp ? 4.5f : 2.5f) * Geo.Nm))
                             Do(sim, ac, "kreuzen");
                         else auto[ac] = sim.T;
