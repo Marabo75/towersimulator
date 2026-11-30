@@ -408,6 +408,7 @@ public sealed class WorldMapScreen
         bool cached = File.Exists(OsmLoader.CachePath(a.Code));
         Raylib.DrawCircleV(new Vector2(x + 4, y + 8), 4, cached ? Ui.Good : Ui.Text3);
         Ui.Text(cached ? "Layout (OSM) liegt lokal vor" : "Layout wird aus OpenStreetMap geladen", x + 14, y, 13, cached ? Ui.Good : Ui.Text2);
+        if (Records.Load().Of(a.Code) is { } rec) Ui.TextRight($"Bestwert {rec.Score} Pkt · Note {rec.Grade}", x + w, y, 12, Ui.Yellow, FontKind.Semi);
         y += 26;
 
         Ui.Caption("Verkehrsaufkommen", x, y); y += 18;

@@ -319,6 +319,7 @@ public static class SelfTest
         }
         foreach (var (c, p) in sim.Stats.Penalties.OrderByDescending(kv => kv.Value)) Console.WriteLine($"PENALTY {p,5} {sim.Stats.PenaltyCount[c],4}x {c}");
         if (feed != null) Console.WriteLine($"LIVE arrivals {sim.LiveArrivals}, still queued {sim.LiveQueued}, status {feed.Status}");
+        if (sim.Grade() is var (gr, gw, gwhy)) Console.WriteLine($"GRADE {gr} ({gw}): {gwhy}");
         if (sim.DailyPattern) Console.WriteLine("HOURLY (local) " + string.Join("  ", movByHour.Select(kv => $"{kv.Key:00}h:{kv.Value}")) + $"  curfew now: {sim.CurfewNow ?? "-"}");
         if (sim.WeatherChanges) Console.WriteLine($"WEATHER wind {sim.Wx.Dir}/{sim.Wx.Spd}, runway changes {sim.RunwayChanges}, LVP {lvpSec / 60:0} min, now {sim.Wx.Rule} {sim.Wx.Raw}");
         if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));

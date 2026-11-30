@@ -190,9 +190,11 @@ Piloten warten, bis die Frequenz frei ist; gelegentlich rufen zwei gleichzeitig 
 rufen erneut), und ein Pilot mit schwachem Funk fragt „say again“ – der Tower wiederholt dann die Anweisung. Das betrifft
 nur den Funk, nicht den Verkehr.
 
-**Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
+**Schichtbericht (Esc):** Note (1 sehr gut … 6 ungenügend, aus dem Anteil der Abzüge an den Bonuspunkten; eine Kollision
+bedeutet höchstens eine 5) mit Begründung, Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder
-die Schicht beendet. Der Bericht wird mit dem Spielstand gesichert.
+die Schicht beendet. Der Bericht wird mit dem Spielstand gesichert. Beim Beenden kommt die Schicht in die Bestwerte des
+Flughafens (ab 10 Minuten); die Weltkarte zeigt den Bestwert beim Flughafen.
 
 **Einstellungen** wie Verkehrsaufkommen, Echtwetter, Sprachausgabe, Kartenausschnitt, zuletzt gewählter Flughafen
 und Fenstergröße merkt sich das Spiel in `%LOCALAPPDATA%\TowerSim\settings.json`.

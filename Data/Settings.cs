@@ -18,15 +18,24 @@ public sealed class Settings
     public string LastAirport = "";
     public int WindowW = 1600, WindowH = 920;
     public bool Maximized;
+    /// <summary>Settings format: 1 = radio switched on once for everybody (it used to default to off).</summary>
+    public int Revision;
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
     static string Path => DataStore.PathFor("settings.json");
 
     public static Settings Load()
     {
-        try { if (File.Exists(Path)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path), Json) ?? new Settings(); }
+        try
+        {
+            if (File.Exists(Path) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path), Json) is { } s)
+            {
+                if (s.Revision < 1) { s.Voice = true; s.Revision = 1; }   // radio on by default from 0.18 on
+                return s;
+            }
+        }
         catch { /* broken file: start with defaults */ }
-        return new Settings();
+        return new Settings { Revision = 1 };
     }
 
     public void Save()

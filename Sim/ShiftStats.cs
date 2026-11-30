@@ -55,3 +55,25 @@ public sealed partial class Simulation
         if (_openReq.Count > Traffic.Count) foreach (var k in _openReq.Keys.Where(k => k.Phase == Phase.Gone).ToList()) _openReq.Remove(k);
     }
 }
+
+public sealed partial class Simulation
+{
+    /// <summary>
+    /// School grade for the shift (1 = sehr gut … 6 = ungenügend) from the share of penalty points in the bonus points,
+    /// with the main reason. A collision means 5 at best. Null for shifts under ten minutes.
+    /// </summary>
+    public (int grade, string word, string why)? Grade()
+    {
+        if (T < 600) return null;
+        int pen = Stats.Penalties.Values.Sum(), bon = Math.Max(1, Stats.Bonuses.Values.Sum());
+        double r = pen / (double)bon;
+        int g = r < 0.05 ? 1 : r < 0.15 ? 2 : r < 0.30 ? 3 : r < 0.50 ? 4 : r < 0.80 ? 5 : 6;
+        if (Stats.Penalties.ContainsKey("Kollision")) g = Math.Max(g, 5);
+        if (Landings + Departures == 0) g = 6;
+        string word = g switch { 1 => "sehr gut", 2 => "gut", 3 => "befriedigend", 4 => "ausreichend", 5 => "mangelhaft", _ => "ungenügend" };
+        string why = Stats.Penalties.ContainsKey("Kollision") ? "Kollision – das geht vor allem anderen"
+            : pen == 0 ? "keine Abzüge – saubere Schicht"
+            : $"Abzüge {pen} von {bon} Bonuspunkten ({r:P0}), vor allem: {Stats.Penalties.OrderByDescending(kv => kv.Value).First().Key}";
+        return (g, word, why);
+    }
+}

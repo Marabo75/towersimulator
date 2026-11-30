@@ -49,7 +49,8 @@ public static class Program
         if (ArgVal(args, "--make-wizard") is string wizDir) { Logo.WriteWizardImages(wizDir); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--art-sheet") is string artPath) { Raylib.BeginDrawing(); AircraftArt.ExportSheet(artPath); Raylib.EndDrawing(); Raylib.CloseWindow(); return; }
         { var icon = Logo.Render(64); Raylib.SetWindowIcon(icon); Raylib.UnloadImage(icon); }
-        Raylib.SetWindowTitle($"TowerSim {Ui.Version}");
+        Raylib.SetWindowTitle($"TowerSim {Ui.Version.Split(' ')[0]}");
+        TitleBar.Apply($"TowerSim {Ui.Version.Split(' ')[0]}");   // dark title bar in the colours of the program
         using var voice = new VoiceOutput();
 
         var screen = Screen.Boot;
@@ -170,7 +171,14 @@ public static class Program
             if (screen != lastScreen)
             {
                 lastScreen = screen; screenStart = Raylib.GetTime();
-                Raylib.SetWindowTitle(screen == Screen.Tower && tower != null ? $"TowerSim {Ui.Version} – {tower.Title}" : $"TowerSim {Ui.Version}");
+                string ver = Ui.Version.Split(' ')[0];
+                Raylib.SetWindowTitle(screen switch
+                {
+                    Screen.Tower when tower != null => $"TowerSim {ver}  ·  {tower.Title}",
+                    Screen.World => $"TowerSim {ver}  ·  Weltkarte – Flughafen wählen",
+                    Screen.Loading => $"TowerSim {ver}  ·  lädt …",
+                    _ => $"TowerSim {ver}",
+                });
             }
             if (Raylib.IsKeyPressed(KeyboardKey.F12)) Raylib.TakeScreenshot($"towersim_{DateTime.Now:yyyyMMdd_HHmmss}.png");
             bool finalScreen = args.Contains("--boot") ? screen == Screen.Boot : autoIcao == null && ArgVal(args, "--load") == null ? screen == Screen.World : screen == Screen.Tower;

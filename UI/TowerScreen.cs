@@ -33,7 +33,7 @@ public sealed partial class TowerScreen
         ResetView();
     }
 
-    public string Title => $"{_sim.Station} ({_sim.Apt.Code})";
+    public string Title => $"{_sim.Apt.Code} {_sim.Station}{(_sim.LiveFeed != null ? " · Echtverkehr" : "")}";
 
     public void DebugSpeed(float s) => _speed = s;
     public void DebugMenu() { _confirmExit = true; _confirmJustOpened = true; }
@@ -1564,11 +1564,17 @@ public sealed partial class TowerScreen
     }
 
     /// <summary>Shift menu (Esc) with the shift report: key figures, penalty points by cause, waiting times per request type.</summary>
+    /// <summary>Shift over: enter it into the best shifts of this airport (from ten minutes on).</summary>
+    void SubmitRecord()
+    {
+        if (_sim.Grade() is var (g, _, _)) Records.Load().Submit(_sim.Apt.Code, _sim.Score, g, _sim.Landings + _sim.Departures, _sim.T / 3600);
+    }
+
     void DrawConfirm(int W, int H)
     {
         Raylib.DrawRectangle(0, 0, W, H, new Color(0, 0, 0, 170));
         var st = _sim.Stats;
-        float rw = MathF.Min(780, W - 80), rh = MathF.Min(520, H - 80);
+        float rw = MathF.Min(820, W - 80), rh = MathF.Min(556, H - 80);
         var r = new Rectangle(W / 2 - rw / 2, H / 2 - rh / 2, rw, rh);
         Ui.Shadow(r, 12, 6);
         Ui.Card(r, Ui.Panel, Ui.BorderHi, 12);
@@ -1580,8 +1586,11 @@ public sealed partial class TowerScreen
 
         // key figures
         int pen = st.Penalties.Values.Sum(), bon = st.Bonuses.Values.Sum();
+        var grade = _sim.Grade();
+        var gradeCol = grade is var (gn, _, _) ? (gn <= 2 ? Ui.Good : gn <= 4 ? Ui.Warn : Ui.Bad) : Ui.Text3;
         (string c, string v, Color col)[] kp =
         {
+            ("Note", grade is var (g1, _, _) ? $"{g1}" : "–", gradeCol),
             ("Punkte", $"{_sim.Score}", _sim.Score >= 0 ? Ui.Text1 : Ui.Bad),
             ("Landungen", $"{_sim.Landings}", Ui.Accent), ("Abflüge", $"{_sim.Departures}", Ui.Good),
             ("Durchstarter", $"{_sim.GoArounds}", _sim.GoArounds > 0 ? Ui.Warn : Ui.Text1),
@@ -1597,7 +1606,16 @@ public sealed partial class TowerScreen
             Ui.TextCentered(kp[i].v, cr with { Y = cr.Y + 16, Height = 26 }, 22, kp[i].col, FontKind.Display);
             if (i > 0) Raylib.DrawLineEx(new Vector2(cr.X, y + 12), new Vector2(cr.X, y + 46), 1, Ui.Border);
         }
-        y += 76;
+        y += 66;
+        // grade in words with the main reason, and the best shift so far at this airport
+        string gline = grade is var (gn2, gw2, gwhy2) ? $"Note {gn2} ({gw2}) – {gwhy2}" : "Note ab 10 Minuten Dienst";
+        Ui.Text(Ui.Fit(gline, w * 0.62f, 13), x, y, 13, gradeCol);
+        var rec = Records.Load().Of(_sim.Apt.Code);
+        string best = rec == null ? "Noch kein Bestwert für diesen Flughafen" : $"Bestwert {_sim.Apt.Code}: {rec.Score} Punkte · beste Note {rec.Grade} · {rec.When:dd.MM.yyyy}";
+        bool newBest = rec == null || _sim.Score > rec.Score;
+        if (newBest && grade != null && _sim.Score > 0) best = "Neuer Bestwert! " + best;
+        Ui.TextRight(Ui.Fit(best, w * 0.38f, 12), x + w, y + 1, 12, newBest && grade != null && _sim.Score > 0 ? Ui.Yellow : Ui.Text3);
+        y += 28;
 
         // penalty points by cause (left) and waiting times (right)
         float colW = (w - 24) / 2, lx = x, rx = x + colW + 24, top = y, bottom = r.Y + r.Height - 80;
@@ -1647,7 +1665,7 @@ public sealed partial class TowerScreen
         float bw = (w - 16) / 3, by = r.Y + r.Height - 62;
         if (Ui.Button(new Rectangle(x, by, bw, 40), "Weiter", primary: true, key: "Esc")) _confirmExit = false;
         if (Ui.Button(new Rectangle(x + bw + 8, by, bw, 40), "Speichern", key: "F5")) SaveShift();
-        if (Ui.Button(new Rectangle(x + 2 * bw + 16, by, bw, 40), "Schicht beenden", danger: true, tip: "Zurück zur Weltkarte – der Stand bleibt als Autosave erhalten")) { SaveShift(auto: true); ExitRequested = true; }
+        if (Ui.Button(new Rectangle(x + 2 * bw + 16, by, bw, 40), "Schicht beenden", danger: true, tip: "Zurück zur Weltkarte – der Stand bleibt als Autosave erhalten")) { SaveShift(auto: true); SubmitRecord(); ExitRequested = true; }
         if (Raylib.IsKeyPressed(KeyboardKey.F5)) SaveShift();
         if (_confirmJustOpened) _confirmJustOpened = false;
         else if (Raylib.IsKeyPressed(KeyboardKey.Escape)) _confirmExit = false;
