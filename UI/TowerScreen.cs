@@ -70,6 +70,7 @@ public sealed partial class TowerScreen
 
         float dt = Raylib.GetFrameTime();
         if (!_paused && !_confirmExit) _sim.Update(MathF.Min(dt, 0.1f) * _speed);
+        UpdateNight(dt);
         if (_sim.T - _lastAutosave > AutosaveEvery) SaveShift(auto: true);
         if (_sel != null && _sel.Phase == Phase.Gone) _sel = null;
 
@@ -81,6 +82,8 @@ public sealed partial class TowerScreen
         Raylib.BeginScissorMode((int)_map.X, (int)_map.Y, (int)_map.Width, (int)_map.Height);
         DrawAirport();
         DrawHaze();
+        DrawNight();
+        DrawAirportLabels();
         DrawApproaches();
         DrawRoutes();
         DrawTraffic();
@@ -311,6 +314,13 @@ public sealed partial class TowerScreen
                 Raylib.DrawCircleV(p, 2.4f, col);
                 if (_scale > 0.7f && !occ) Ui.Text(s.Ref, p.X + 4, p.Y + 3, 11, Ui.Alpha(col, 0.85f), FontKind.Semi);
             }
+    }
+
+    /// <summary>Signs and runway designators – drawn after the night layer, they are lit.</summary>
+    void DrawAirportLabels()
+    {
+        foreach (var rw in L.Runways)
+            foreach (var e in rw.Ends) DrawRunwayTag(e);
         // taxiway labels: yellow on black, as on the signs
         if (_scale > 0.22f)
             foreach (var lb in L.TaxiLabels)
@@ -365,8 +375,13 @@ public sealed partial class TowerScreen
                 }
             }
             else Raylib.DrawLineEx(W2S(e.Threshold + perp * (r.Width / 2 - 1)), W2S(e.Threshold - perp * (r.Width / 2 - 1)), MathF.Max(1.5f, 3 * _scale), Marking);
+        }
+    }
 
-            // designator tag beyond the pavement end, colour-coded by use
+    /// <summary>Designator tag beyond the pavement end, colour-coded by use.</summary>
+    void DrawRunwayTag(RunwayEnd e)
+    {
+        {
             var col = e.Use switch
             {
                 RunwayUse.Both => Ui.Yellow,
@@ -632,8 +647,10 @@ public sealed partial class TowerScreen
             // shadow: grows with height
             float sh = a.Airborne ? Math.Clamp(a.Alt / 250f, 3, 14) : MathF.Max(1.5f, 0.6f * _scale);
             float ppx = _scale * k;
-            AircraftArt.DrawShadow(a.Type, p + new Vector2(sh, sh * 1.2f), a.Heading, ppx, new Color(0, 0, 0, a.Airborne ? 60 : 90));
-            AircraftArt.DrawBody(a.Type, p, a.Heading, ppx, col);
+            float dk = MathF.Max(0, _dark);
+            AircraftArt.DrawLightCone(a.Type, LocalMap(a), k, a.Phase, a.Alt, a.Moving, dk);
+            AircraftArt.DrawShadow(a.Type, p + new Vector2(sh, sh * 1.2f), a.Heading, ppx, new Color(0, 0, 0, (int)((a.Airborne ? 60 : 90) * (1 - 0.75f * dk))));
+            AircraftArt.DrawBody(a.Type, p, a.Heading, ppx, col, dk);
             DrawOverlay(a, k);
             if (a.Request != Req.None && !a.Standby)
             {
@@ -679,12 +696,20 @@ public sealed partial class TowerScreen
     }
 
     /// <summary>Propellers and lights on top of the aircraft sprite (see <see cref="AircraftArt"/>).</summary>
+    /// <summary>Local metres of an aircraft (x right, y forward) to the screen.</summary>
+    Func<Vector2, Vector2> LocalMap(Aircraft a)
+    {
+        var f = Geo.HeadingVec(a.Heading);
+        var r = new Vector2(f.Y, -f.X);
+        return v => W2S(a.Pos + r * v.X + f * v.Y);
+    }
+
     void DrawOverlay(Aircraft a, float k)
     {
         var f = Geo.HeadingVec(a.Heading);
         var r = new Vector2(f.Y, -f.X);
         Vector2 Map(Vector2 v) => W2S(a.Pos + r * v.X + f * v.Y);
-        AircraftArt.DrawOverlay(a.Type, Map, k, _scale * k, a.Phase, Raylib.GetTime() + a.Id * 0.37, a.Moving);
+        AircraftArt.DrawOverlay(a.Type, Map, k, _scale * k, a.Phase, Raylib.GetTime() + a.Id * 0.37, a.Moving, MathF.Max(0, _dark));
     }
 
     /// <summary>Scale bar, wind rose, pause banner and attribution on top of the map.</summary>
@@ -1023,6 +1048,21 @@ public sealed partial class TowerScreen
               tip: _sim.WindTrend.Length > 0 ? $"Front zieht durch: Wind {_sim.WindTrend}" : _sim.WeatherChanges ? "Wind kann sich während der Schicht ändern" : null);
         Field("QNH", $"{wx.Qnh}", Ui.Text1);
         Field("Temp", $"{wx.TempC:0}°", Ui.Text1);
+        // daylight from the real sun at the airport; click: automatic → day → night
+        {
+            string val = NightLabel, cap = _nightMode == 0 ? "Licht · auto" : "Licht · fest";
+            float w = MathF.Max(Ui.Measure(val, 18, FontKind.Display).X, Ui.Measure(cap, 11, FontKind.Semi, 1.2f).X);
+            var hit = new Rectangle(x, 4, w, TopH - 8);
+            Ui.Caption(cap, x, 8);
+            Ui.Text(val, x, 23, 18, _dark > 0.5f ? new Color(150, 170, 255, 255) : _dark > 0.15f ? Ui.Warn : Ui.Text1, FontKind.Display);
+            if (Ui.MouseIn(hit))
+            {
+                double el = Daylight.SunElevation(_sim.Utc, _sim.Apt.Lat, _sim.Apt.Lon);
+                Ui.Tip($"Sonnenstand {el:0}° – {(_nightMode == 0 ? "automatisch nach Uhrzeit" : _nightMode == 1 ? "fest auf Tag" : "fest auf Nacht")}. Klick: Automatik → Tag → Nacht");
+                if (Raylib.IsMouseButtonPressed(MouseButton.Left) && !Ui.ClickConsumed) { _nightMode = (_nightMode + 1) % 3; Ui.ClickConsumed = true; }
+            }
+            x += w + 20;
+        }
 
         // right side: KPIs and time controls
         float bx = W - 16 - 5 * 46 + 4;

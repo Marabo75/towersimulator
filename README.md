@@ -163,6 +163,13 @@ dort, wo der Typ sie hat (unter den Flügeln, am Heck, Propeller an Flügel oder
 Vierstrahler). Aus der Nähe kommen Cockpitscheiben, Positionslichter (rot links, grün rechts), Beacon bei laufenden
 Triebwerken und Strobes auf der Piste dazu.
 
+**Tag und Nacht:** Die Karte folgt dem echten Sonnenstand am Flughafen (Kopfzeile „Licht“: Tag, Dämmerung, Nacht; Klick
+schaltet Automatik → fest Tag → fest Nacht). Nachts wird es dunkel und die Befeuerung leuchtet: Pistenrand- und
+Mittellinienfeuer (gelbe Warnzone, rot-weiße Endfolge), grüne Schwellen und rote Pistenenden, Anflugbefeuerung mit
+Lauflicht vor den Landebahnen, grüne Rollweg-Mittellinien, Lichtschein der Vorfeldmasten und beleuchtete Terminals.
+Flugzeuge zeigen Positionslichter, Beacon und Strobes; im Anflug, beim Start und beim Rollen leuchten die Scheinwerfer
+voraus. Schilder und Pistenkennungen bleiben gut lesbar.
+
 **Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
 wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
 Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf

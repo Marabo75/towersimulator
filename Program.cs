@@ -143,6 +143,7 @@ public static class Program
                         if (args.Contains("--plan")) tower.DebugPlan(0.5f);
                         if (ArgVal(args, "--wxnow") is string wn && wn.Split('/') is [var wnd, var wns]) { loadTask.Result.WeatherChanges = true; loadTask.Result.NewTrend(int.Parse(wnd), int.Parse(wns), 1); }
                         if (args.Contains("--fognow")) { loadTask.Result.WeatherChanges = true; loadTask.Result.StartFog(400, 30, 0.5); }
+                        if (ArgVal(args, "--night") is string nm) tower.DebugNight(int.Parse(nm));
                         if (args.Contains("--inspect") && loadTask.Result.DepEnds.FirstOrDefault() is { } ie) loadTask.Result.RequestInspection(ie.Rwy, "Test");
                         if (ArgVal(args, "--focus") is string fcs) tower.DebugFocusOn(fcs, 1.4f);
                         if (ArgVal(args, "--zoom") is string z) tower.DebugFocus(float.Parse(z, System.Globalization.CultureInfo.InvariantCulture), args.Contains("--select"));

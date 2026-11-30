@@ -68,7 +68,7 @@ public static class AircraftArt
     }
 
     /// <summary>The aircraft with a rim in the status colour.</summary>
-    public static void DrawBody(AircraftType t, Vector2 p, float heading, float ppx, Color rim)
+    public static void DrawBody(AircraftType t, Vector2 p, float heading, float ppx, Color rim, float night = 0)
     {
         if (!Cache.TryGetValue(t.Icao, out var s)) return;
         float o = Math.Clamp(ppx * 0.55f, 1.3f, 2.4f);
@@ -80,7 +80,9 @@ public static class AircraftArt
         // small on screen: tint towards the status colour so the colour code stays readable in the overview
         float lenPx = s.H / s.Ppm * ppx;
         float mix = Math.Clamp((34 - lenPx) / 26f, 0, 0.7f);
-        Blit(s.Paint.Texture, s, p, heading, ppx, Ui.Lerp(Color.White, rim, mix));
+        var tint = Ui.Lerp(Color.White, rim, mix);
+        if (night > 0) tint = Ui.Lerp(tint, new Color(78, 88, 116, 255), night * 0.6f);   // in the dark only the lights are bright
+        Blit(s.Paint.Texture, s, p, heading, ppx, tint);
     }
 
     static void Blit(Texture2D tex, Sprite s, Vector2 p, float heading, float ppx, Color tint)
@@ -91,12 +93,12 @@ public static class AircraftArt
     }
 
     /// <summary>Live parts on top of the sprite: turning propellers and the lights. <paramref name="map"/> turns local metres (x right, y forward) into screen points.</summary>
-    public static void DrawOverlay(AircraftType t, Func<Vector2, Vector2> map, float k, float ppx, Phase phase, double time, bool moving)
+    public static void DrawOverlay(AircraftType t, Func<Vector2, Vector2> map, float k, float ppx, Phase phase, double time, bool moving, float night = 0)
     {
         var g = Geo(t, k);
         bool running = phase is not (Phase.Parked or Phase.AtStand);
         foreach (var (hub, r) in g.Props) Propeller(map, hub, r, running || moving, time, ppx);
-        if (ppx * g.L < 30) return;
+        if (ppx * g.L < (night > 0.3f ? 10 : 30)) return;   // at night the lights are what you see
         float lr = MathF.Max(1.3f, MathF.Min(2.6f, ppx * 0.4f));
         var tipL = new Vector2(-g.Semi, g.TipY); var tipR = new Vector2(g.Semi, g.TipY);
         Glow(map(tipL), lr, new Color(255, 50, 50, 255));
@@ -105,6 +107,26 @@ public static class AircraftArt
         if (running && (time * 1.1) % 1.0 < 0.16) Glow(map(new Vector2(0, -g.L * 0.06f)), lr * 1.3f, new Color(255, 30, 30, 255));   // beacon
         bool strobes = phase is Phase.LinedUp or Phase.TakeoffRoll or Phase.Landing or Phase.Final or Phase.Airborne or Phase.GoAround;
         if (strobes && time % 1.0 < 0.06) { Glow(map(tipL), lr * 1.9f, Color.White); Glow(map(tipR), lr * 1.9f, Color.White); }
+    }
+
+    /// <summary>
+    /// Landing and taxi lights at night: a soft cone on the ground ahead – long on final, in the take-off and landing roll,
+    /// short while taxiing. Drawn under the aircraft.
+    /// </summary>
+    public static void DrawLightCone(AircraftType t, Func<Vector2, Vector2> map, float k, Phase phase, float alt, bool moving, float night)
+    {
+        if (night < 0.1f) return;
+        float len, wid;
+        if (phase is Phase.Final or Phase.Landing or Phase.TakeoffRoll or Phase.LinedUp or Phase.GoAround || (phase == Phase.Airborne && alt < 2500)) { len = 260; wid = 90; }
+        else if (moving && phase is Phase.TaxiIn or Phase.TaxiOut or Phase.Vacated) { len = 70; wid = 32; }
+        else return;
+        float nose = t.LengthM * k / 2;
+        var o = map(new Vector2(0, nose));
+        var l1 = map(new Vector2(-wid * 0.35f, nose + len * 0.45f)); var r1 = map(new Vector2(wid * 0.35f, nose + len * 0.45f));
+        var l2 = map(new Vector2(-wid / 2, nose + len)); var r2 = map(new Vector2(wid / 2, nose + len));
+        var bright = new Color(255, 244, 210, (int)(70 * night)); var faint = new Color(255, 244, 210, (int)(30 * night));
+        Tri(o, l1, r1, bright);
+        Tri(l1, l2, r2, faint); Tri(l1, r2, r1, faint);
     }
 
     static void Glow(Vector2 p, float r, Color c)
