@@ -71,7 +71,7 @@ dann „Tower übernehmen“ oder Enter.
 | Mausrad / Ziehen | Zoom / Verschieben |
 | Leertaste, 1–4 | Pause, Zeitraffer 1×/2×/4×/8× |
 | F / Pos1 | Auswahl zentrieren / Übersicht |
-| F2 | Sprachausgabe (Windows-TTS) an/aus |
+| F2 | Funk hörbar an/aus (Sprachausgabe mit Funkklang) |
 | F5 | Schicht speichern |
 | F12 | Screenshot |
 | Esc | Auswahl aufheben / Menü |
@@ -152,6 +152,11 @@ die Bahn vorher verlassen hat.
 dort, wo der Typ sie hat (unter den Flügeln, am Heck, Propeller an Flügel oder Nase, Mitteltriebwerk der MD-11,
 Vierstrahler). Aus der Nähe kommen Cockpitscheiben, Positionslichter (rot links, grün rechts), Beacon bei laufenden
 Triebwerken und Strobes auf der Piste dazu.
+
+**Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
+wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
+Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf
+einer echten Frequenz spricht immer nur einer; im Funkfenster steht, wer gerade sendet (RX Pilot / TX Tower).
 
 **Schichtbericht (Esc):** Punkte, Landungen, Abflüge, Durchstarter, Bonus und Abzüge, dazu die Abzüge nach Ursache
 und die Wartezeit bis zur Antwort je Anfragetyp (Anzahl, Durchschnitt, Maximum). Von dort aus wird gespeichert oder

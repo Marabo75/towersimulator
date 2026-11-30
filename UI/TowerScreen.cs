@@ -1150,8 +1150,8 @@ public sealed partial class TowerScreen
         float footY = r.Y + r.Height - 46;
         Ui.HLine(r.X, r.X + r.Width, footY - 8);
         float fw = (w - 12) / 3;
-        if (Ui.Button(new Rectangle(x, footY, fw, 32), _sim.Voice.Enabled ? "Sprache" : "Stumm", active: _sim.Voice.Enabled, enabled: _sim.Voice.Available, size: 13, key: "F2",
-                tip: _sim.Voice.Available ? "Sprachausgabe an/aus" : "Keine Windows-TTS-Stimme gefunden"))
+        if (Ui.Button(new Rectangle(x, footY, fw, 32), _sim.Voice.Enabled ? "Funk an" : "Funk aus", active: _sim.Voice.Enabled, enabled: _sim.Voice.Available, size: 13, key: "F2",
+                tip: _sim.Voice.Available ? "Funk hörbar (Sprachausgabe mit Funkklang) an/aus" : "Keine Windows-Stimme (TTS) gefunden"))
             _sim.Voice.Enabled = !_sim.Voice.Enabled;
         if (Ui.Button(new Rectangle(x + fw + 6, footY, fw, 32), "Sichern", size: 13, key: "F5", tip: "Schicht speichern (laden auf der Weltkarte)")) SaveShift();
         if (Ui.Button(new Rectangle(x + 2 * fw + 12, footY, fw, 32), "Menü", size: 13, key: "Esc", tip: "Pause, Speichern, Schicht beenden")) { _confirmExit = true; _confirmJustOpened = true; }
@@ -1377,7 +1377,23 @@ public sealed partial class TowerScreen
         Ui.PanelRect(r, new Color(11, 14, 19, 255));
         Ui.Caption("Funk", r.X + 14, r.Y + 9);
         Ui.Text(_sim.Station, r.X + 56, r.Y + 7, 12, Ui.Text2, FontKind.Semi);
-        if (_sim.Voice.Enabled) Ui.Badge("TTS", r.X + 62 + Ui.Measure(_sim.Station, 12, FontKind.Semi).X, r.Y + 5, Ui.Good, null, 10, 16);
+        // on air: who is transmitting (RX = a pilot, TX = the tower)
+        float ax = r.X + 62 + Ui.Measure(_sim.Station, 12, FontKind.Semi).X;
+        string onAir = _sim.Voice.OnAir;
+        if (onAir.Length > 0)
+        {
+            bool tx = _sim.Voice.OnAirAtc;
+            var oc = tx ? Ui.Warn : Ui.Good;
+            float bw = Ui.Badge(tx ? "  TX  TOWER" : $"  RX  {onAir}", ax, r.Y + 5, oc, null, 10, 16, FontKind.MonoBold);
+            Raylib.DrawCircleV(new Vector2(ax + 8, r.Y + 13), 3f, Ui.Alpha(oc, 0.5f + 0.5f * Ui.Pulse(3f)));
+            // a little level meter next to it
+            for (int i = 0; i < 5; i++)
+            {
+                float lv = 0.35f + 0.65f * MathF.Abs(MathF.Sin((float)Raylib.GetTime() * (7 + i * 3) + i));
+                Raylib.DrawRectangleRec(new Rectangle(ax + bw + 6 + i * 4, r.Y + 21 - 12 * lv, 3, 12 * lv), Ui.Alpha(oc, 0.8f));
+            }
+        }
+        else if (_sim.Voice.Enabled) Ui.Badge("FUNK", ax, r.Y + 5, Ui.Text3, null, 10, 16, FontKind.MonoBold);
         Ui.HLine(r.X, r.X + r.Width, r.Y + 28);
         float lh = 19;
         int lines = (int)((r.Height - 36) / lh);

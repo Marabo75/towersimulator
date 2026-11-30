@@ -10,7 +10,7 @@ public sealed class Settings
     public bool Events = true;
     public bool WeatherChanges = true;
     public bool LiveTraffic;
-    public bool Voice;
+    public bool Voice = true;   // radio voices on by default
     public float MapLon = 10, MapY = float.NaN, MapZoom = 6;
     public string LastAirport = "";
     public int WindowW = 1600, WindowH = 920;

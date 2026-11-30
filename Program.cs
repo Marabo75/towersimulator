@@ -16,6 +16,7 @@ public static class Program
     public static void Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--selftest") { SelfTest.Run(args.Skip(1).ToArray()); return; }
+        if (ArgVal(args, "--radio-test") is string radioDir) { RadioTest(radioDir); return; }
         if (args.Length > 0 && args[0] == "--check-update")
         {
             // headless: check, download and unpack (no install) – for testing the updater
@@ -43,6 +44,7 @@ public static class Program
         Raylib.SetTargetFPS(60);
         Rlgl.DisableBackfaceCulling();
         Ui.Init();
+        if (!args.Contains("--selftest")) Raylib.InitAudioDevice();   // radio voices
         if (ArgVal(args, "--make-icon") is string icoPath) { Logo.WriteIco(icoPath, 16, 24, 32, 48, 64, 128, 256); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--make-wizard") is string wizDir) { Logo.WriteWizardImages(wizDir); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--art-sheet") is string artPath) { Raylib.BeginDrawing(); AircraftArt.ExportSheet(artPath); Raylib.EndDrawing(); Raylib.CloseWindow(); return; }
@@ -75,6 +77,7 @@ public static class Program
         bool quit = false;
         while (!quit && !Raylib.WindowShouldClose())
         {
+            voice.Update();   // radio: next transmission when the frequency is free
             Raylib.BeginDrawing();
             switch (screen)
             {
@@ -133,7 +136,7 @@ public static class Program
                             break;
                         }
                         tower = new TowerScreen(loadTask.Result, loadDensity);
-                        voice.Enabled = persist && settings.Voice && voice.Available;
+                        voice.Enabled = (persist && settings.Voice || args.Contains("--voice")) && voice.Available;
                         if (ArgVal(args, "--speed") is string sp) tower.DebugSpeed(float.Parse(sp, System.Globalization.CultureInfo.InvariantCulture));
                         if (args.Contains("--menu")) tower.DebugMenu();
                         if (args.Contains("--plan")) tower.DebugPlan(0.5f);
@@ -184,10 +187,34 @@ public static class Program
             if (!settings.Maximized) { settings.WindowW = Raylib.GetScreenWidth(); settings.WindowH = Raylib.GetScreenHeight(); }
             settings.Save();
         }
+        voice.Dispose();
+        if (Raylib.IsAudioDeviceReady()) Raylib.CloseAudioDevice();
         Raylib.CloseWindow();
     }
 
     static string? ArgVal(string[] a, string k) { int i = Array.IndexOf(a, k); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+
+    /// <summary>Test aid: a tower and two pilot transmissions through the radio chain, written as WAV files (no window).</summary>
+    static void RadioTest(string dir)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Directory.CreateDirectory(dir);
+        using var synth = new System.Speech.Synthesis.SpeechSynthesizer();
+        var lines = new[] { ("atc", "Lufthansa four seven two, runway two five left, cleared to land, wind two five zero degrees, eight knots", true, 0),
+                            ("pilot1", "Cleared to land runway two five left, Lufthansa four seven two", false, 11),
+                            ("pilot2", "Frankfurt Tower, Speedbird five five Charlie Lima, established I L S two five left, ten miles", false, 734) };
+        foreach (var (name, text, atc, seed) in lines)
+        {
+            using var ms = new MemoryStream();
+            synth.SetOutputToWaveStream(ms);
+            synth.Speak(text);
+            synth.SetOutputToNull();
+            var (pcm, sr) = RadioFx.ReadWav(ms.ToArray());
+            var fx = RadioFx.Process(pcm, sr, atc, seed);
+            File.WriteAllBytes(Path.Combine(dir, name + ".wav"), RadioFx.Wav(fx, sr));
+            Console.WriteLine($"{name}: {pcm.Length} samples at {sr} Hz -> {fx.Length} samples ({fx.Length / (double)sr:0.0} s)");
+        }
+    }
 
     /// <summary>Rebuilds the saved airport's layout from the OSM cache and restores the shift onto it.</summary>
     static async Task<Simulation> LoadSaved(SaveGame g, AirportDatabase db, VoiceOutput voice, CancellationToken ct)

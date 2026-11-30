@@ -78,14 +78,28 @@ public static class Phrase
     }
 }
 
-/// <summary>Optional text-to-speech (Windows SAPI) for ATC and pilot transmissions.</summary>
+/// <summary>
+/// Radio voices: Windows text-to-speech, recorded and turned into an airband transmission (<see cref="RadioFx"/>), then
+/// played on one channel like a real frequency – one station at a time, with a short gap between transmissions.
+/// Synthesis runs on a worker thread; playback (raylib audio) on the main thread through <see cref="Update"/>.
+/// </summary>
 public sealed class VoiceOutput : IDisposable
 {
-    readonly BlockingCollection<(string text, string? voice, int rate)> _queue = new(16);
+    sealed record Tx(string Text, string? Voice, int Rate, bool Atc, int Seed, string Station);
+
+    readonly BlockingCollection<Tx> _queue = new(16);
+    readonly ConcurrentQueue<(short[] pcm, int sr, string station, bool atc)> _ready = new();
     readonly Thread? _thread;
     public bool Enabled;
+    public float Volume = 0.9f;
     public readonly List<string> Voices = new();
     public string? AtcVoice;
+    /// <summary>Who is transmitting right now ("" = frequency quiet).</summary>
+    public string OnAir = "";
+    public bool OnAirAtc;
+    Raylib_cs.Sound _cur;
+    bool _playing;
+    double _quietUntil;
 
     public VoiceOutput()
     {
@@ -108,30 +122,64 @@ public sealed class VoiceOutput : IDisposable
 
     public string? PilotVoice(int seed) => Voices.Count <= 1 ? AtcVoice : Voices[1 + seed % (Voices.Count - 1)];
 
-    public void Say(string text, string? voice, int rate)
+    /// <param name="atc">the tower (clean) or a pilot (radio character from <paramref name="seed"/>)</param>
+    public void Say(string text, string? voice, int rate, bool atc = true, int seed = 0, string station = "")
     {
         if (!Enabled || !Available) return;
-        // drop old transmissions if the queue is backed up
+        // drop old transmissions if the queue is backed up (time acceleration)
         while (_queue.Count > 3 && _queue.TryTake(out _)) { }
-        _queue.TryAdd((text, voice, rate));
+        _queue.TryAdd(new Tx(text, voice, rate, atc, seed, station));
     }
 
     void Run()
     {
         if (!OperatingSystem.IsWindows()) return;
         using var synth = new System.Speech.Synthesis.SpeechSynthesizer();
-        synth.SetOutputToDefaultAudioDevice();
-        foreach (var (text, voice, rate) in _queue.GetConsumingEnumerable())
+        foreach (var tx in _queue.GetConsumingEnumerable())
         {
             try
             {
-                if (voice != null) synth.SelectVoice(voice);
-                synth.Rate = rate;
-                synth.Speak(text);
+                using var ms = new MemoryStream();
+                synth.SetOutputToWaveStream(ms);
+                if (tx.Voice != null) synth.SelectVoice(tx.Voice);
+                synth.Rate = tx.Rate;
+                synth.Speak(tx.Text);
+                synth.SetOutputToNull();
+                var (pcm, sr) = RadioFx.ReadWav(ms.ToArray());
+                if (pcm.Length == 0) continue;
+                _ready.Enqueue((RadioFx.Process(pcm, sr, tx.Atc, tx.Seed), sr, tx.Station, tx.Atc));
+                while (_ready.Count > 4 && _ready.TryDequeue(out _)) { }
             }
             catch { }
         }
     }
 
-    public void Dispose() => _queue.CompleteAdding();
+    /// <summary>Main thread, every frame: starts the next transmission when the frequency is free.</summary>
+    public void Update()
+    {
+        if (!Raylib_cs.Raylib.IsAudioDeviceReady()) return;
+        double now = Raylib_cs.Raylib.GetTime();
+        if (_playing)
+        {
+            if (Raylib_cs.Raylib.IsSoundPlaying(_cur)) { Raylib_cs.Raylib.SetSoundVolume(_cur, Enabled ? Volume : 0); return; }
+            Raylib_cs.Raylib.UnloadSound(_cur);
+            _playing = false; OnAir = "";
+            _quietUntil = now + 0.35;   // a short break before the next station keys the mike
+        }
+        if (!Enabled) { while (_ready.TryDequeue(out _)) { } return; }
+        if (now < _quietUntil || !_ready.TryDequeue(out var r)) return;
+        var wave = Raylib_cs.Raylib.LoadWaveFromMemory(".wav", RadioFx.Wav(r.pcm, r.sr));
+        _cur = Raylib_cs.Raylib.LoadSoundFromWave(wave);
+        Raylib_cs.Raylib.UnloadWave(wave);
+        Raylib_cs.Raylib.SetSoundVolume(_cur, Volume);
+        Raylib_cs.Raylib.PlaySound(_cur);
+        _playing = true; OnAir = r.station; OnAirAtc = r.atc;
+        if (Environment.GetEnvironmentVariable("TS_RADIO_LOG") != null) Console.WriteLine($"{now:0.0}s on air: {r.station} ({r.pcm.Length / (double)r.sr:0.0} s)");
+    }
+
+    public void Dispose()
+    {
+        _queue.CompleteAdding();
+        if (_playing && Raylib_cs.Raylib.IsAudioDeviceReady()) { Raylib_cs.Raylib.StopSound(_cur); Raylib_cs.Raylib.UnloadSound(_cur); _playing = false; }
+    }
 }

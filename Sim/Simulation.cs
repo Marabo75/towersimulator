@@ -254,7 +254,7 @@ public sealed partial class Simulation
     {
         var m = new RadioMsg { Time = T, From = "TWR", Text = $"{ac.Callsign}, {text}", Speech = $"{ac.Spoken}, {speech}", Kind = MsgKind.Atc, Ac = ac, Voice = Voice.AtcVoice };
         Log.Add(m);
-        Voice.Say(m.Speech, m.Voice, 1);
+        Voice.Say(m.Speech, m.Voice, 2, atc: true, station: "TWR");   // controllers talk briskly
     }
 
     public void Pilot(Aircraft ac, string text, string speech, double delay = -1)
@@ -299,7 +299,7 @@ public sealed partial class Simulation
             _pending.RemoveAt(i);
             if (m.Ac != null && m.Ac.Phase == Phase.Gone) continue;
             Log.Add(m);
-            Voice.Say(m.Speech, m.Voice, 2);
+            Voice.Say(m.Speech, m.Voice, 2, atc: false, seed: m.Ac?.VoiceSeed ?? 0, station: m.From);
         }
         if (Log.Count > 400) Log.RemoveRange(0, 100);
 
