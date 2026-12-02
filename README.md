@@ -1,6 +1,6 @@
 # TowerSim – Tower-Simulator mit echten Flughäfen
 
-Native Windows-Desktop-Anwendung (C# / .NET 10, Grafik über raylib). Du wählst auf einer Weltkarte
+Desktop-Anwendung für Windows, macOS und Linux (C# / .NET 10, Grafik über raylib). Du wählst auf einer Weltkarte
 einen beliebigen Flughafen und übernimmst dort Tower und Ground: Landefreigaben, Abrollwege,
 Rollanweisungen, Pistenkreuzungen, Line-up, Startfreigaben und Übergabe an Departure.
 
@@ -16,14 +16,27 @@ oder aus den [GitHub-Releases](https://github.com/Marabo75/towersimulator/releas
   `%LOCALAPPDATA%\Programs\TowerSim`, ohne Administratorrechte und ohne separate .NET-Runtime, mit Startmenü-Eintrag,
   optionalem Desktop-Symbol und Deinstallation unter „Apps & Features“.
 - **`TowerSim-win-x64.zip`**: portabel zum Entpacken, benötigt die .NET 10 Runtime.
+- **`TowerSim-mac-arm64.tar.gz`** (Apple Silicon, M1 und neuer) bzw. **`TowerSim-mac-x64.tar.gz`** (Intel-Macs):
+  Doppelklick entpackt `TowerSim.app`, die du in „Programme“ ziehen kannst. Die App ist nicht bei Apple notarisiert:
+  Beim ersten Start meldet macOS, dass der Entwickler nicht überprüft werden kann. Dann unter
+  *Systemeinstellungen › Datenschutz & Sicherheit* ganz unten „Dennoch öffnen“ wählen, oder einmal im Terminal
+  `xattr -dr com.apple.quarantine /Applications/TowerSim.app` ausführen. Funkstimmen kommen von macOS selbst (`say`).
+- **`TowerSim-linux-x64.tar.gz`**: entpacken (`tar xzf TowerSim-linux-x64.tar.gz`) und `TowerSim/TowerSim` starten.
+  Braucht OpenGL 3.3 und die ICU-Bibliothek (bei Desktop-Distributionen vorhanden); für die Funkstimmen das Paket
+  `espeak-ng` installieren (z. B. `sudo apt install espeak-ng`).
+
+Mac- und Linux-Pakete enthalten die .NET-Runtime, es muss nichts weiter installiert werden.
 
 Release-Dateien bauen: `powershell -ExecutionPolicy Bypass -File installer\build-release.ps1` (braucht Inno Setup 6)
-schreibt beide nach `dist\`.
+schreibt alle Pakete nach `dist\`. Ob das Spiel auf Linux und macOS läuft, prüft der GitHub-Workflow
+„Linux & macOS“ (Selbsttest, Funkstimmen, Screenshot) bei jedem Release-Tag.
 
 **Updates:** Beim Start fragt das Spiel bei GitHub nach dem neuesten Release (nur die öffentliche API, keine
 persönlichen Daten). Ist eine neuere Version da, erscheint unten rechts auf der Weltkarte ein Hinweis:
-„Herunterladen und installieren“ lädt das passende Paket (Setup bei installierten, ZIP bei portablen Kopien),
-„Jetzt neu starten und installieren“ ersetzt die Programmdateien und startet neu. Spielstände und Flughafendaten in `%LOCALAPPDATA%\TowerSim` bleiben erhalten. In einem
+„Herunterladen und installieren“ lädt das passende Paket (Setup bei installierten, ZIP bei portablen Kopien,
+tar.gz auf macOS und Linux), „Jetzt neu starten und installieren“ ersetzt die Programmdateien und startet neu.
+Spielstände und Flughafendaten bleiben erhalten (Windows `%LOCALAPPDATA%\TowerSim`, macOS
+`~/Library/Application Support/TowerSim`, Linux `~/.local/share/TowerSim`). In einem
 Entwickler-Build (`bin\…`) wird nur auf die neue Version hingewiesen.
 
 **Speichern und Laden:** Im Tower speichert F5 (oder „Sichern“ bzw. das Menü unter Esc) die laufende Schicht
@@ -187,7 +200,7 @@ nachts ruhig, Spitzen am Morgen, mittags und am frühen Abend. Flughäfen mit Na
 Düsseldorf, Hamburg, München, Amsterdam). Die Kopfzeile zeigt die Ortszeit, während der Nachtruhe orange. Echtverkehr
 folgt ohnehin der Realität.
 
-**Funk:** Tower und Piloten sind zu hören (Windows-Sprachausgabe, standardmäßig an, F2 schaltet ab). Jede Meldung klingt
+**Funk:** Tower und Piloten sind zu hören (Sprachausgabe des Systems: Windows-Stimmen, macOS `say`, Linux `espeak-ng`; standardmäßig an, F2 schaltet ab). Jede Meldung klingt
 wie über Flugfunk: schmales Frequenzband, leichte Übersteuerung, Rauschen, das Klicken der Sendetaste und das
 Rauschen beim Loslassen. Jeder Pilot hat seine eigene Stimmlage und Funkqualität, der Tower klingt klarer. Wie auf
 einer echten Frequenz spricht immer nur einer; im Funkfenster steht, wer gerade sendet (RX Pilot / TX Tower). Rechts

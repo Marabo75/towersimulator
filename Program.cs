@@ -37,7 +37,15 @@ public static class Program
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.Msaa4xHint | ConfigFlags.VSyncHint);
         var settings = Settings.Load();
         bool persist = args.Length == 0;   // test and screenshot runs leave the player's settings alone
-        Raylib.InitWindow(persist ? Math.Max(1280, settings.WindowW) : 1600, persist ? Math.Max(760, settings.WindowH) : 920, "TowerSim – Tower-Simulator");
+        int winW = persist ? Math.Max(1280, settings.WindowW) : 1600, winH = persist ? Math.Max(760, settings.WindowH) : 920;
+        Raylib.InitWindow(winW, winH, "TowerSim – Tower-Simulator");
+        if (!Raylib.IsWindowReady())
+        {
+            // some graphics drivers (virtual machines, older Macs) offer no multisampled OpenGL context: try without
+            Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint);
+            Raylib.InitWindow(winW, winH, "TowerSim – Tower-Simulator");
+            if (!Raylib.IsWindowReady()) { Console.Error.WriteLine("TowerSim: kein Fenster mit OpenGL 3.3 möglich (Grafiktreiber?)"); Environment.Exit(1); }
+        }
         if (settings.Maximized && persist) Raylib.MaximizeWindow();
         Raylib.SetWindowMinSize(1280, 760);
         Raylib.SetExitKey(KeyboardKey.Null);
