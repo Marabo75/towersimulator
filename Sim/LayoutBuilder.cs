@@ -70,6 +70,7 @@ public static class LayoutBuilder
             if (len < 250) continue;
             string refTag = g.Key.StartsWith('#') ? "" : g.Select(w => NormRef(w.Tag("ref"))).GroupBy(x => x).OrderByDescending(x => x.Count()).First().Key;
             float width = OsmLoader.ParseWidth(g.First().Tag("width"), 0);
+            if (ForeignRunway(L, refTag, (a + b) / 2)) continue;   // a neighbouring airport inside the map area
             var rwy = MakeRunway(L, refTag, a, b, width);
             foreach (var w in g)
                 for (int i = 0; i + 1 < w.Nodes.Count; i++)
@@ -81,6 +82,9 @@ public static class LayoutBuilder
                 }
         }
         if (L.Runways.Count == 0) return false;
+        // stubs far shorter than the main runways (LFPG: a 441 m "27/09") stay pavement, but are never used for traffic
+        float longest = L.Runways.Max(r => r.Length);
+        foreach (var r in L.Runways.Where(r => r.Length < 0.3f * longest)) { r.E1.Usable = false; r.E2.Usable = false; }
 
         // ---- taxiways, taxilanes, stand lead-in lines
         var parkWays = new List<OsmWay>();
@@ -313,6 +317,23 @@ public static class LayoutBuilder
     }
 
     // ------------------------------------------------------------------ runway helpers
+
+    /// <summary>
+    /// A runway of another airport inside the map area (LFPG: Le Bourget's 09/27): its designator is none of this airport's
+    /// runways and it lies well away from all of them. Renamed runways (new designator after magnetic drift) stay, they lie
+    /// where this airport's runway is.
+    /// </summary>
+    static bool ForeignRunway(AirportLayout L, string refTag, Vector2 mid)
+    {
+        var infos = L.Info.Runways;
+        if (infos.Count == 0 || refTag.Length == 0) return false;
+        var ids = refTag.Split('/');
+        if (infos.Any(x => ids.Contains(NormIdent(x.LeIdent)) || ids.Contains(NormIdent(x.HeIdent)))) return false;
+        var withCoords = infos.Where(x => x.HasCoords).ToList();
+        if (withCoords.Count > 0)
+            return withCoords.All(x => Vector2.Distance(mid, (L.Proj.ToLocal(x.LeLat, x.LeLon) + L.Proj.ToLocal(x.HeLat, x.HeLon)) / 2) > 2500);
+        return Vector2.Distance(mid, L.Proj.ToLocal(L.Info.Lat, L.Info.Lon)) > 4000;
+    }
 
     public static string NormRef(string r)
     {

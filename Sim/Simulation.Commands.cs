@@ -524,6 +524,28 @@ public sealed partial class Simulation
                 float margin = o.Type.LengthM * 0.5f + ac.Type.SpanM * 0.5f + 30;
                 if (o.Rwy.AlongFromStart(cross) > o.Rwy.AlongFromStart(o.Pos) - margin) return o;
             }
+            // lined up right where we would cross (LEMD 14R: IBE97 crossed into LOT2857 waiting at the threshold – neither
+            // could move again: the crossing aircraft was stuck in front of it, and it could not take off over it)
+            if (o.Phase == Phase.LinedUp || (o.Phase == Phase.TaxiOut && (o.LineUpClr || o.TakeoffClr) && o.Route is { Pts.Count: > 0 }))
+            {
+                var at = o.Phase == Phase.LinedUp ? o.Pos : o.Route!.Pts[^1];   // where it stands or will stand lined up
+                // only in front of it or beside it: crossing behind its tail does not stop its take-off
+                float clear = o.Type.LengthM * 0.5f + ac.Type.SpanM * 0.5f + 40, behind = o.Type.LengthM * 0.5f + ac.Type.SpanM * 0.5f + 15;
+                float atAlong = o.Rwy.AlongFromStart(at);
+                bool InWay(Vector2 p) { float d = o.Rwy!.AlongFromStart(p) - atAlong; return d > -behind && d < clear; }
+                if (InWay(cross)) return o;
+                // the hold point lies beside the runway, often well along from where the route crosses: follow it over the runway
+                if (ac.Route != null)
+                {
+                    bool on = false;
+                    for (float s = h.S; s < MathF.Min(ac.Route.Length, h.S + 600); s += 5)
+                    {
+                        var p = ac.Route.PointAt(s);
+                        if (r.OnPavement(p)) { on = true; if (Vector2.Distance(p, at) < clear && InWay(p)) return o; }
+                        else if (on) break;   // off the runway again
+                    }
+                }
+            }
         }
         return null;
     }
@@ -538,7 +560,7 @@ public sealed partial class Simulation
         var arr = ArrivalWithin(r, Lvp ? 3f : 1.5f);   // LVP: the ILS sensitive area must be clear early
         var roll = CrossingConflict(ac, h);
         if (arr != null) Penalty(40, $"Pistenkreuzung freigegeben, obwohl {arr.Callsign} im Endanflug ist", ac, "Kreuzung vor Anflug/Startlauf");
-        else if (roll != null) Penalty(40, $"Pistenkreuzung freigegeben während {roll.Callsign} auf der Piste rollt", ac, "Kreuzung vor Anflug/Startlauf");
+        else if (roll != null) Penalty(40, $"Pistenkreuzung freigegeben während {roll.Callsign} auf der Piste {(roll.Phase is Phase.TakeoffRoll or Phase.Landing ? "rollt" : "steht")}", ac, "Kreuzung vor Anflug/Startlauf");
         Atc(ac, $"cross runway {r.Name}", $"cross runway {Phrase.Runway(r.E1.Ident).Replace("runway ", "")}");
         Readback(ac, $"Crossing runway {r.Name}", "Crossing");
     }

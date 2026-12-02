@@ -95,7 +95,9 @@ public sealed partial class Simulation
             else
             {
                 for (int i = 0; i < main.Count; i++) main[i].Use = i == main.Count - 1 ? RunwayUse.Arr : RunwayUse.Dep;
-                foreach (var e in other) e.Use = RunwayUse.Both;
+                // two runways on the other side too (LFPG): land on the outer one, depart from the inner one there as well
+                if (other.Count >= 2) for (int i = 0; i < other.Count; i++) other[i].Use = i == other.Count - 1 ? RunwayUse.Arr : RunwayUse.Dep;
+                else foreach (var e in other) e.Use = RunwayUse.Both;
             }
             // a landing runway needs exits it can use in this direction (EHAM 36L: the rapid exits all face 18R).
             // Without them every arrival rolls to the end and backtracks – use it for departures only, as long as another

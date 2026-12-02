@@ -11,9 +11,11 @@ public sealed partial class Simulation
     {
         public readonly List<(long key, float s)> Edges = new();
         public readonly Dictionary<long, float> ByKey = new();
+        public readonly HashSet<long> Rest = new();   // every edge still ahead, beyond the look-ahead window too
     }
 
     readonly Dictionary<Aircraft, Upcoming> _upc = new();
+    static readonly string? FlowDbg = Environment.GetEnvironmentVariable("TS_FLOWDBG");
     static long Key(int a, int b) => ((long)a << 32) | (uint)b;
 
     void BuildUpcoming()
@@ -25,13 +27,14 @@ public sealed partial class Simulation
             var u = new Upcoming();
             void Add(GroundRoute r, float from, float offset)
             {
-                for (int i = r.SegIndex(from); i + 1 < r.Pts.Count && r.Cum[i] - from < 900; i++)
+                for (int i = r.SegIndex(from); i + 1 < r.Pts.Count; i++)
                 {
                     int a = r.NodeIds[i], b = r.NodeIds[i + 1];
                     if (a < 0 && i == 0) a = r.StartPrev;
                     if (a < 0 || b < 0) continue;
                     long k = Key(a, b);
-                    if (u.ByKey.ContainsKey(k)) continue;
+                    u.Rest.Add(k);
+                    if (r.Cum[i] - from >= 900 || u.ByKey.ContainsKey(k)) continue;
                     u.Edges.Add((k, r.Cum[i] + offset));
                     u.ByKey[k] = r.Cum[i] + offset;
                 }
@@ -60,12 +63,21 @@ public sealed partial class Simulation
             if (b == a || ub.Edges.Count == 0) continue;
             // first edge of my route that b travels the other way
             float sA = -1; long hitKey = 0;
-            foreach (var (k, s) in ua.Edges)
+            int hit = -1;
+            for (int i = 0; i < ua.Edges.Count; i++)
             {
-                long rev = (k << 32) | (k >> 32 & 0xffffffffL);
-                if (ub.ByKey.ContainsKey(rev)) { sA = s; hitKey = rev; break; }
+                long k = ua.Edges[i].key, rev = (k << 32) | (k >> 32 & 0xffffffffL);
+                if (ub.ByKey.ContainsKey(rev)) { sA = ua.Edges[i].s; hitKey = rev; hit = i; break; }
             }
             if (sA < 0) continue;
+            // the shared section may start earlier, where b only gets beyond its look-ahead window (EKCH B: AUA756 entered
+            // it there unaware, CFG96 came the other way, and both met nose to nose)
+            for (int i = hit - 1; i >= 0; i--)
+            {
+                long k = ua.Edges[i].key, rev = (k << 32) | (k >> 32 & 0xffffffffL);
+                if (!ub.Rest.Contains(rev)) break;
+                sA = ua.Edges[i].s;
+            }
             // b's entry into the shared section
             float sB = float.MaxValue;
             foreach (var (k, s) in ub.Edges)
@@ -74,6 +86,7 @@ public sealed partial class Simulation
                 if (ua.ByKey.ContainsKey(rev)) { sB = s; break; }
             }
             float dA = sA - a.S, dB = sB - b.S;
+            if (FlowDbg != null && FlowDbg.Contains(a.Callsign) && FlowDbg.Contains(b.Callsign)) Console.WriteLine($"{T:0} FLOWDBG {a.Callsign}->{b.Callsign} sA={sA:0} sB={sB:0} dA={dA:0} dB={dB:0} hold={b.HoldPos} waitsOn={WaitsOn(b, a)} aS={a.S:0}");
             bool aInside = dA <= 0, bInside = dB <= 0;
             if (aInside && bInside) continue;            // already nose to nose – controller must solve it
             if (aInside) continue;                        // I'm in, b has to wait
@@ -240,5 +253,16 @@ public sealed partial class Simulation
             if (c == b) return false;
         }
         return false;
+    }
+}
+
+public sealed partial class Simulation
+{
+    /// <summary>Debug (selftest trace): the upcoming edges of two aircraft and the first section they share head-on.</summary>
+    public string FlowDebug(Aircraft a, Aircraft b)
+    {
+        if (!_upc.TryGetValue(a, out var ua) || !_upc.TryGetValue(b, out var ub)) return "no upcoming";
+        string E(Upcoming u) => string.Join(" ", u.Edges.Take(14).Select(e => $"{e.key >> 32}-{e.key & 0xffffffffL}@{e.s:0}"));
+        return $"A S={a.S:0} [{E(ua)}]\n      B S={b.S:0} [{E(ub)}]";
     }
 }

@@ -209,7 +209,9 @@ und Fenstergröße merkt sich das Spiel in `%LOCALAPPDATA%\TowerSim\settings.jso
 
 - Ankünfte melden sich etwa 10 NM vor der Schwelle auf dem ILS. Ohne Landefreigabe starten sie bei 0,35 NM durch, ebenso bei belegter Piste.
 - Nach der Landung wählt der Pilot einen Abrollweg passend zu Bremsweg und Lage der Parkposition. Du kannst einen bestimmten Abrollweg vorgeben.
-- Rollrouten folgen dem echten Rollwegnetz, ohne Wenden auf der Rollbahn. Gegenverkehr wird umgangen, Haltepunkte vor Pisten werden automatisch erkannt, und für jede Pistenkreuzung braucht es eine Freigabe.
+- Rollrouten folgen dem echten Rollwegnetz, ohne Wenden auf der Rollbahn. Gegenverkehr wird umgangen oder rechtzeitig vor dem gemeinsamen Abschnitt abgewartet, Haltepunkte vor Pisten werden automatisch erkannt, und für jede Pistenkreuzung braucht es eine Freigabe.
+- Eine Pistenkreuzung gilt auch dann als Konflikt (Prognose im Streifen, Strafpunkte), wenn an der Kreuzungsstelle ein Flugzeug aufgerollt ist oder dorthin aufrollen soll – geprüft wird der tatsächliche Weg über die Piste, nicht nur der Haltepunkt.
+- Pisten anderer Flugplätze in den Kartendaten (Nachbarfelder, Hubschrauberplätze) und kurze Stummelpisten werden ausgefiltert. Flughäfen mit vier Pistenrichtungen bei passendem Wind (z. B. Paris CDG) nutzen außen Landungen, innen Starts.
 - Abflüge: Pushback (die Bodencrew wartet auf querenden Verkehr; ein noch nicht begonnener Pushback lässt sich abbrechen, ein steckengebliebener zurück auf die Position ziehen), Rollen zum Rollhalt, „ready for departure“, Line-up/Start und anschließend die Übergabe an Departure.
 - Strafpunkte gibt es für Durchstarten, Startfreigabe bei belegter Piste oder Anflug unter 2 NM, Pistenkreuzung trotz Verkehr, unterschrittene Wirbelschleppenstaffelung (ICAO-Zeiten), Kollisionen, vergessene Übergaben und lange unbeantwortete Anfragen.
 - Turnarounds: Gelandete Flugzeuge werden nach einiger Zeit am selben Stand zu Abflügen.

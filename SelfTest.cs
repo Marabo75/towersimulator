@@ -179,6 +179,9 @@ public static class SelfTest
             if (trace.Length > 0 && (int)(sim.T * 2) % 10 == 0)
                 foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign)))
                     Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} rwy={x.Rwy?.Ident}{(x.Phase == Phase.ReadyTaxi && x.Rwy != null && sim.PlanToRunway(x, x.Rwy) == null ? "(no route)" : "")} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
+                foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign) && a.Phase == Phase.LinedUp && a.Rwy != null))
+                    Console.WriteLine($"   LINEUP-WHY blocker={sim.RunwayBlocker(x.Rwy!.Rwy, x)?.Callsign} assigned={sim.RunwayAssigned(x.Rwy.Rwy, x)?.Callsign} sep={(sim.DepartureSeparation(x, out double s1, out double s2) ? $"{s1:0}/{s2:0}" : "-")} dep={sim.DependentConflict(x, 50)?.Callsign} opp={sim.OppositeArrival(x.Rwy)?.Callsign} final={sim.Traffic.FirstOrDefault(o => o.Phase == Phase.Final && o.Rwy!.Rwy == x.Rwy.Rwy && o.Dist < 2.3f * Geo.Nm)?.Callsign} req={x.Request} tko={x.TakeoffClr}");
+                { var tr = sim.Traffic.Where(a => trace.Contains(a.Callsign) && a.IsGround).ToList(); if (tr.Count == 2) Console.WriteLine("   FLOW " + sim.FlowDebug(tr[0], tr[1])); }
             foreach (var ac in sim.Traffic.ToList())
             {
                 if (ac.Phase == Phase.Airborne && !ac.Handed && ac.Alt > 800) Do(sim, ac, "Kontakt");
@@ -276,6 +279,9 @@ public static class SelfTest
                         }
                     case Req.Crossing:
                         var h = sim.NextHold(ac);
+                        if (trace.Contains(ac.Callsign) && h != null)
+                            foreach (var lo in sim.Traffic.Where(o => o.Rwy?.Rwy == h.Rwy && (o.Phase == Phase.LinedUp || o.LineUpClr)))
+                                Console.WriteLine($"   CROSS-DBG {ac.Callsign} hold={h.Rwy.Name}@{h.S:0} conflict={sim.CrossingConflict(ac, h)?.Callsign} lined={lo.Callsign} {lo.Phase} pos={lo.Pos.X:0},{lo.Pos.Y:0} end={lo.Route?.Pts[^1].X:0},{lo.Route?.Pts[^1].Y:0} entry={Entry(ac, h)} along={(lo.Rwy == null ? 0 : lo.Rwy.AlongFromStart(lo.Pos)):0} crossPt={ac.Route?.PointAt(h.S).X:0},{ac.Route?.PointAt(h.S).Y:0}");
                         // --xoutlook: decide by the crossing outlook the player sees on the strip
                         if (args.Contains("--xoutlook") && sim.T - ac.RequestTime > 120 && (int)(sim.T - ac.RequestTime) % 60 < 4)
                             Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} XWAIT {ac.Callsign} {(int)(sim.T - ac.RequestTime)}s rwy={h?.Rwy.Name} {sim.CrossingOutlook(ac)}");
@@ -440,6 +446,14 @@ public static class SelfTest
     }
 
     /// <summary>The only traffic on the runway is a departure rolling the same way, and no crossing is cleared.</summary>
+    static string Entry(Aircraft ac, RouteHold h)
+    {
+        if (ac.Route == null) return "-";
+        for (float s = h.S; s < MathF.Min(ac.Route.Length, h.S + 400); s += 5)
+            if (h.Rwy.OnPavement(ac.Route.PointAt(s))) { var p = ac.Route.PointAt(s); return $"{s:0}:{p.X:0},{p.Y:0}"; }
+        return "none len=" + ac.Route.Length.ToString("0");
+    }
+
     static bool OnlyRollingAhead(Simulation sim, Aircraft ac, Runway r)
     {
         bool rolling = false;
