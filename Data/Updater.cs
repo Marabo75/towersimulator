@@ -14,8 +14,22 @@ public static class Updater
     public const string Repo = "Marabo75/towersimulator";
     public const string ZipAsset = "TowerSim-win-x64.zip", SetupAsset = "TowerSim-Setup.exe";
     /// <summary>Installed with TowerSim-Setup.exe (Inno Setup uninstaller next to the exe): update by running the new setup silently.</summary>
-    public static bool Installed => File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
-    static string AssetName => Installed ? SetupAsset : ZipAsset;
+    public static bool Installed => OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
+    /// <summary>The release file for this system: Windows ZIP or setup, otherwise a tar.gz (keeps the executable bit).</summary>
+    static string AssetName =>
+        OperatingSystem.IsWindows() ? (Installed ? SetupAsset : ZipAsset) :
+        OperatingSystem.IsMacOS() ? $"TowerSim-mac-{(System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64")}.tar.gz" :
+        "TowerSim-linux-x64.tar.gz";
+    static string ExeName => OperatingSystem.IsWindows() ? "TowerSim.exe" : "TowerSim";
+    /// <summary>macOS: the program runs inside TowerSim.app/Contents/MacOS – the whole bundle is replaced.</summary>
+    static string? AppBundle
+    {
+        get
+        {
+            var d = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd('\\', '/'));
+            return OperatingSystem.IsMacOS() && d.Name == "MacOS" && d.Parent?.Name == "Contents" && d.Parent.Parent?.Name.EndsWith(".app") == true ? d.Parent.Parent.FullName : null;
+        }
+    }
 
     public sealed record Release(Version Version, string Tag, string Name, string Notes, string? ZipUrl, long ZipSize, string PageUrl);
 
@@ -77,7 +91,8 @@ public static class Updater
             try
             {
                 Directory.CreateDirectory(WorkDir);
-                string zip = Path.Combine(WorkDir, Installed ? $"TowerSim-Setup-{rel.Tag}.exe" : $"{rel.Tag}.zip");
+                bool tar = AssetName.EndsWith(".tar.gz");
+                string zip = Path.Combine(WorkDir, Installed ? $"TowerSim-Setup-{rel.Tag}.exe" : tar ? $"{rel.Tag}.tar.gz" : $"{rel.Tag}.zip");
                 using (var resp = await Http.GetAsync(rel.ZipUrl, HttpCompletionOption.ResponseHeadersRead))
                 {
                     resp.EnsureSuccessStatusCode();
@@ -95,11 +110,18 @@ public static class Updater
                 if (Installed) { _source = zip; Progress = 1; Status = State.Ready; return; }
                 string dir = Path.Combine(WorkDir, rel.Tag);
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                ZipFile.ExtractToDirectory(zip, dir);
-                // the ZIP may contain the files directly or inside one folder
-                var exe = Directory.GetFiles(dir, "TowerSim.exe", SearchOption.AllDirectories).FirstOrDefault()
-                          ?? throw new InvalidDataException("TowerSim.exe fehlt im Update-Paket");
+                if (tar)
+                {
+                    Directory.CreateDirectory(dir);
+                    await using var gz = new GZipStream(File.OpenRead(zip), CompressionMode.Decompress);
+                    await System.Formats.Tar.TarFile.ExtractToDirectoryAsync(gz, dir, true);
+                }
+                else ZipFile.ExtractToDirectory(zip, dir);
+                // the package may contain the files directly or inside one folder (macOS: TowerSim.app/Contents/MacOS)
+                var exe = Directory.GetFiles(dir, ExeName, SearchOption.AllDirectories).FirstOrDefault()
+                          ?? throw new InvalidDataException($"{ExeName} fehlt im Update-Paket");
                 _source = Path.GetDirectoryName(exe)!;
+                if (AppBundle != null) _source = Path.GetDirectoryName(Path.GetDirectoryName(_source))!;   // …/TowerSim.app
                 Progress = 1;
                 Status = State.Ready;
             }
@@ -113,9 +135,23 @@ public static class Updater
     public static bool LaunchInstaller()
     {
         if (Status != State.Ready || _source == null) return false;
-        string target = AppContext.BaseDirectory.TrimEnd('\\', '/');
-        string exe = Path.Combine(target, "TowerSim.exe");
+        string target = AppBundle ?? AppContext.BaseDirectory.TrimEnd('\\', '/');
         int pid = Environment.ProcessId;
+        if (!OperatingSystem.IsWindows())
+        {
+            static string Q(string s) => "'" + s.Replace("'", "'\\''") + "'";
+            string sh = Path.Combine(WorkDir, "install.sh");
+            File.WriteAllText(sh,
+                "#!/bin/sh\n" +
+                $"while kill -0 {pid} 2>/dev/null; do sleep 1; done\n" +
+                $"cp -R {Q(_source + "/.")} {Q(target + "/")}\n" +
+                (AppBundle != null ? $"open {Q(target)}\n" : $"cd {Q(target)} && nohup {Q(Path.Combine(target, ExeName))} >/dev/null 2>&1 &\n"));
+            var psi = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, WorkingDirectory = WorkDir };
+            psi.ArgumentList.Add(sh);
+            Process.Start(psi);
+            return true;
+        }
+        string exe = Path.Combine(target, ExeName);
         string script = Path.Combine(WorkDir, "install.cmd");
         File.WriteAllText(script,
             "@echo off\r\n" +

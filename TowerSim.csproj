@@ -16,4 +16,9 @@
     <PackageReference Include="System.Speech" Version="11.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- build scripts (dotnet run installer/pack-tar.cs), not part of the game -->
+    <Compile Remove="installer/**" />
+  </ItemGroup>
+
 </Project>

@@ -46,6 +46,7 @@ public static class Program
         Ui.Init();
         if (!args.Contains("--selftest")) Raylib.InitAudioDevice();   // radio voices
         if (ArgVal(args, "--make-icon") is string icoPath) { Logo.WriteIco(icoPath, 16, 24, 32, 48, 64, 128, 256); Raylib.CloseWindow(); return; }
+        if (ArgVal(args, "--make-icns") is string icnsPath) { Logo.WriteIcns(icnsPath); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--make-wizard") is string wizDir) { Logo.WriteWizardImages(wizDir); Raylib.CloseWindow(); return; }
         if (ArgVal(args, "--art-sheet") is string artPath) { Raylib.BeginDrawing(); AircraftArt.ExportSheet(artPath); Raylib.EndDrawing(); Raylib.CloseWindow(); return; }
         { var icon = Logo.Render(64); Raylib.SetWindowIcon(icon); Raylib.UnloadImage(icon); }
@@ -216,19 +217,16 @@ public static class Program
     /// <summary>Test aid: a tower and two pilot transmissions through the radio chain, written as WAV files (no window).</summary>
     static void RadioTest(string dir)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        using var engine = SpeechEngine.Create();
+        if (engine == null) { Console.WriteLine(SpeechEngine.MissingHint); return; }
+        Console.WriteLine("voices: " + string.Join(", ", engine.Voices));
         Directory.CreateDirectory(dir);
-        using var synth = new System.Speech.Synthesis.SpeechSynthesizer();
         var lines = new[] { ("atc", "Lufthansa four seven two, runway two five left, cleared to land, wind two five zero degrees, eight knots", true, 0),
                             ("pilot1", "Cleared to land runway two five left, Lufthansa four seven two", false, 11),
                             ("pilot2", "Frankfurt Tower, Speedbird five five Charlie Lima, established I L S two five left, ten miles", false, 734) };
         foreach (var (name, text, atc, seed) in lines)
         {
-            using var ms = new MemoryStream();
-            synth.SetOutputToWaveStream(ms);
-            synth.Speak(text);
-            synth.SetOutputToNull();
-            var (pcm, sr) = RadioFx.ReadWav(ms.ToArray());
+            var (pcm, sr) = RadioFx.ReadWav(engine.Wav(text, atc ? engine.Voices[0] : engine.Voices[^1], 2));
             var fx = RadioFx.Process(pcm, sr, atc, seed);
             File.WriteAllBytes(Path.Combine(dir, name + ".wav"), RadioFx.Wav(fx, sr));
             Console.WriteLine($"{name}: {pcm.Length} samples at {sr} Hz -> {fx.Length} samples ({fx.Length / (double)sr:0.0} s)");

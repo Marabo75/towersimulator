@@ -79,7 +79,7 @@ public static class Phrase
 }
 
 /// <summary>
-/// Radio voices: Windows text-to-speech, recorded and turned into an airband transmission (<see cref="RadioFx"/>), then
+/// Radio voices: the system's text-to-speech (<see cref="SpeechEngine"/>), recorded and turned into an airband transmission (<see cref="RadioFx"/>), then
 /// played on one channel like a real frequency – one station at a time, with a short gap between transmissions.
 /// Synthesis runs on a worker thread; playback (raylib audio) on the main thread through <see cref="Update"/>.
 /// </summary>
@@ -105,19 +105,12 @@ public sealed class VoiceOutput : IDisposable
 
     public VoiceOutput()
     {
-        if (!OperatingSystem.IsWindows()) return;
-        try
-        {
-            using var probe = new System.Speech.Synthesis.SpeechSynthesizer();
-            foreach (var v in probe.GetInstalledVoices())
-                if (v.Enabled && v.VoiceInfo?.Culture?.TwoLetterISOLanguageName == "en" && v.VoiceInfo.Name != null) Voices.Add(v.VoiceInfo.Name);
-            if (Voices.Count == 0)
-                foreach (var v in probe.GetInstalledVoices()) if (v.Enabled && v.VoiceInfo?.Name != null) Voices.Add(v.VoiceInfo.Name);
-            AtcVoice = Voices.FirstOrDefault();
-            _thread = new Thread(Run) { IsBackground = true, Name = "TTS" };
-            _thread.Start();
-        }
-        catch { Voices.Clear(); }
+        // the engine is created on the worker thread (Windows speech is bound to its thread); the voice list comes back from there
+        using var ready = new ManualResetEventSlim();
+        _thread = new Thread(() => Run(ready)) { IsBackground = true, Name = "TTS" };
+        _thread.Start();
+        ready.Wait(TimeSpan.FromSeconds(10));
+        lock (Voices) AtcVoice = Voices.FirstOrDefault();
     }
 
     public bool Available => Voices.Count > 0;
@@ -141,22 +134,19 @@ public sealed class VoiceOutput : IDisposable
         _queue.TryAdd(new Tx("", null, 0, false, seedA * 31 + seedB, "BLOCKED", true));
     }
 
-    void Run()
+    void Run(ManualResetEventSlim ready)
     {
-        if (!OperatingSystem.IsWindows()) return;
-        using var synth = new System.Speech.Synthesis.SpeechSynthesizer();
+        SpeechEngine? engine;
+        try { engine = SpeechEngine.Create(); if (engine != null) lock (Voices) Voices.AddRange(engine.Voices); }
+        finally { ready.Set(); }
+        if (engine == null) return;
+        using var engineScope = engine;
         foreach (var tx in _queue.GetConsumingEnumerable())
         {
             try
             {
                 if (tx.Blocked) { _ready.Enqueue((RadioFx.Blocked(22050, tx.Seed), 22050, "blockiert", false)); continue; }
-                using var ms = new MemoryStream();
-                synth.SetOutputToWaveStream(ms);
-                if (tx.Voice != null) synth.SelectVoice(tx.Voice);
-                synth.Rate = tx.Rate;
-                synth.Speak(tx.Text);
-                synth.SetOutputToNull();
-                var (pcm, sr) = RadioFx.ReadWav(ms.ToArray());
+                var (pcm, sr) = RadioFx.ReadWav(engine.Wav(tx.Text, tx.Voice, tx.Rate));
                 if (pcm.Length == 0) continue;
                 _ready.Enqueue((RadioFx.Process(pcm, sr, tx.Atc, tx.Seed), sr, tx.Station, tx.Atc));
                 while (_ready.Count > 4 && _ready.TryDequeue(out _)) { }

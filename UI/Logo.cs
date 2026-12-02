@@ -141,4 +141,24 @@ public static class Logo
         }
         foreach (var p in pngs) w.Write(p);
     }
+
+    /// <summary>Writes a macOS .icns with PNG images (ic07 128 px … ic10 1024 px), big-endian lengths.</summary>
+    public static void WriteIcns(string path)
+    {
+        var entries = new List<(string type, byte[] png)>();
+        foreach (var (type, px) in new[] { ("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024) })
+        {
+            var img = Render(px);
+            string tmp = Path.Combine(Path.GetTempPath(), $"towersim-icns-{px}.png");
+            Raylib.ExportImage(img, tmp);
+            Raylib.UnloadImage(img);
+            entries.Add((type, File.ReadAllBytes(tmp)));
+            File.Delete(tmp);
+        }
+        static void BE(BinaryWriter w, int v) { w.Write((byte)(v >> 24)); w.Write((byte)(v >> 16)); w.Write((byte)(v >> 8)); w.Write((byte)v); }
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write("icns"u8);
+        BE(w, 8 + entries.Sum(e => 8 + e.png.Length));
+        foreach (var (type, png) in entries) { w.Write(System.Text.Encoding.ASCII.GetBytes(type)); BE(w, 8 + png.Length); w.Write(png); }
+    }
 }

@@ -1,0 +1,50 @@
+# Checks that TowerSim runs on Linux and macOS: build, headless self-test, radio voices, a screenshot of the tower view.
+# Started by hand (Actions › Linux & macOS › Run workflow) and for every release tag; the results are uploaded as artifacts.
+name: Linux & macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Linux packages (virtual display, OpenGL, voice, fonts)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri espeak-ng fonts-dejavu-core
+      - name: Build
+        run: dotnet publish TowerSim.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o out
+      - name: Self-test (EDDF, 20 min)
+        run: ./out/TowerSim --selftest EDDF none 20 1 | tail -n 25
+      - name: Radio voices
+        run: ./out/TowerSim --radio-test results/radio
+      - name: Screenshot
+        run: |
+          mkdir -p results
+          cd results
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" ../out/TowerSim --auto EDDF --shot tower.png --after 8
+          else
+            ../out/TowerSim --auto EDDF --shot tower.png --after 8
+          fi
+          ls -la
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.rid }}
+          path: results/

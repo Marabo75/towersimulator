@@ -1,6 +1,7 @@
 # Builds the release files into dist\:
 #   TowerSim-win-x64.zip  portable, framework-dependent (needs the .NET 10 runtime)
 #   TowerSim-Setup.exe    installer, self-contained (no runtime needed), per-user install
+#   TowerSim-linux-x64.tar.gz, TowerSim-mac-arm64.tar.gz, TowerSim-mac-x64.tar.gz   self-contained (macOS: TowerSim.app)
 # Usage: powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,6 +27,31 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 & $iscc "/DAppVer=$ver" "/DSrcDir=$(Join-Path $tmp 'full')" "/O$dist" (Join-Path $PSScriptRoot 'TowerSim.iss') | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+
+# Linux and macOS: self-contained tar.gz (no runtime needed); pack-tar.cs keeps the executable bit
+$pack = Join-Path $PSScriptRoot 'pack-tar.cs'
+foreach ($p in @(@{ rid = 'linux-x64'; name = 'TowerSim-linux-x64.tar.gz' },
+                 @{ rid = 'osx-arm64'; name = 'TowerSim-mac-arm64.tar.gz' },
+                 @{ rid = 'osx-x64';   name = 'TowerSim-mac-x64.tar.gz' })) {
+    $out = Join-Path $tmp $p.rid
+    dotnet publish (Join-Path $root 'TowerSim.csproj') -c Release -r $p.rid --self-contained true -p:DebugType=none -o $out | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "publish ($($p.rid)) failed" }
+    $stage = Join-Path $tmp "stage-$($p.rid)"
+    if ($p.rid -like 'osx-*') {
+        # TowerSim.app: Contents/MacOS (program), Contents/Resources (icon), Contents/Info.plist
+        $contents = Join-Path $stage 'TowerSim.app\Contents'
+        New-Item -ItemType Directory -Force (Join-Path $contents 'Resources') | Out-Null
+        Copy-Item -Recurse $out (Join-Path $contents 'MacOS')
+        Copy-Item (Join-Path $PSScriptRoot 'TowerSim.icns') (Join-Path $contents 'Resources')
+        $plist = (Get-Content -Raw (Join-Path $PSScriptRoot 'Info.plist')).Replace('@VERSION@', $ver)
+        [IO.File]::WriteAllText((Join-Path $contents 'Info.plist'), $plist)
+    } else {
+        New-Item -ItemType Directory -Force $stage | Out-Null
+        Copy-Item -Recurse $out (Join-Path $stage 'TowerSim')
+    }
+    dotnet run --file $pack -- $stage (Join-Path $dist $p.name) TowerSim createdump | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "pack ($($p.rid)) failed" }
+}
 
 Remove-Item -Recurse -Force $tmp
 Get-ChildItem $dist | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } | Format-Table -AutoSize

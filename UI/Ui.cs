@@ -52,17 +52,41 @@ public static class Ui
 
     public static void Init()
     {
-        string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        string? Find(params string[] names) => names.Select(n => Path.Combine(fonts, n)).FirstOrDefault(File.Exists);
-        _paths[FontKind.Sans] = Find("segoeui.ttf", "arial.ttf");
-        _paths[FontKind.Semi] = Find("seguisb.ttf", "segoeuib.ttf", "arialbd.ttf") ?? _paths[FontKind.Sans];
-        _paths[FontKind.Mono] = Find("consola.ttf", "cour.ttf") ?? _paths[FontKind.Sans];
-        _paths[FontKind.MonoBold] = Find("consolab.ttf", "courbd.ttf") ?? _paths[FontKind.Mono];
-        _paths[FontKind.Display] = Find("bahnschrift.ttf") ?? _paths[FontKind.Semi];
+        var files = SystemFonts();
+        string? Find(params string[] names) => names.Select(n => files.GetValueOrDefault(n)).FirstOrDefault(p => p != null);
+        // Windows, then macOS (Supplemental), then the usual Linux families
+        _paths[FontKind.Sans] = Find("segoeui.ttf", "arial.ttf", "NotoSans-Regular.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Ubuntu-R.ttf");
+        _paths[FontKind.Semi] = Find("seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "Arial Bold.ttf", "NotoSans-SemiBold.ttf", "NotoSans-Bold.ttf",
+                                     "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "Ubuntu-B.ttf") ?? _paths[FontKind.Sans];
+        _paths[FontKind.Mono] = Find("consola.ttf", "cour.ttf", "Courier New.ttf", "DejaVuSansMono.ttf", "LiberationMono-Regular.ttf",
+                                     "NotoSansMono-Regular.ttf", "UbuntuMono-R.ttf") ?? _paths[FontKind.Sans];
+        _paths[FontKind.MonoBold] = Find("consolab.ttf", "courbd.ttf", "Courier New Bold.ttf", "DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf",
+                                         "NotoSansMono-Bold.ttf", "UbuntuMono-B.ttf") ?? _paths[FontKind.Mono];
+        _paths[FontKind.Display] = Find("bahnschrift.ttf", "DejaVuSansCondensed-Bold.ttf") ?? _paths[FontKind.Semi];
         var cps = new List<int>();
         for (int i = 32; i < 256; i++) cps.Add(i);
         cps.AddRange(new[] { 0x2013, 0x2014, 0x2026, 0x2212, 0x2192, 0x2190, 0x2191, 0x2193, 0x2022, 0x20AC, 0x25B2, 0x25BC, 0x25B6, 0x201C, 0x201D, 0x201E, 0x2018, 0x2019, 0x2009, 0x21C4, 0x2194 });
         _codepoints = cps.ToArray();
+    }
+
+    /// <summary>The TrueType files in the system's font folders, by file name (case-insensitive; the first one found wins).</summary>
+    static Dictionary<string, string> SystemFonts()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var dirs = new List<string> { Environment.GetFolderPath(Environment.SpecialFolder.Fonts) };
+        if (OperatingSystem.IsMacOS())
+            dirs.AddRange(new[] { "/System/Library/Fonts/Supplemental", "/System/Library/Fonts", "/Library/Fonts", Path.Combine(home, "Library/Fonts") });
+        else if (!OperatingSystem.IsWindows())
+            dirs.AddRange(new[] { "/usr/share/fonts", "/usr/local/share/fonts", Path.Combine(home, ".local/share/fonts"), Path.Combine(home, ".fonts") });
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var opt = new EnumerationOptions { RecurseSubdirectories = !OperatingSystem.IsWindows(), IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive };
+        foreach (var d in dirs)
+        {
+            if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+            try { foreach (var f in Directory.EnumerateFiles(d, "*.ttf", opt)) map.TryAdd(Path.GetFileName(f), f); }
+            catch { }
+        }
+        return map;
     }
 
     public static Font F(int size, FontKind k)

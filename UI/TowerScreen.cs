@@ -1235,7 +1235,7 @@ public sealed partial class TowerScreen
         Ui.HLine(r.X, r.X + r.Width, footY - 8);
         float fw = (w - 12) / 3;
         if (Ui.Button(new Rectangle(x, footY, fw, 32), _sim.Voice.Enabled ? "Funk an" : "Funk aus", active: _sim.Voice.Enabled, enabled: _sim.Voice.Available, size: 13, key: "F2",
-                tip: _sim.Voice.Available ? "Funk hörbar (Sprachausgabe mit Funkklang) an/aus" : "Keine Windows-Stimme (TTS) gefunden"))
+                tip: _sim.Voice.Available ? "Funk hörbar (Sprachausgabe mit Funkklang) an/aus" : SpeechEngine.MissingHint))
             _sim.Voice.Enabled = !_sim.Voice.Enabled;
         if (Ui.Button(new Rectangle(x + fw + 6, footY, fw, 32), "Sichern", size: 13, key: "F5", tip: "Schicht speichern (laden auf der Weltkarte)")) SaveShift();
         if (Ui.Button(new Rectangle(x + 2 * fw + 12, footY, fw, 32), "Menü", size: 13, key: "Esc", tip: "Pause, Speichern, Schicht beenden")) { _confirmExit = true; _confirmJustOpened = true; }
