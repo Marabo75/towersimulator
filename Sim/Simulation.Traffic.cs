@@ -155,6 +155,11 @@ public sealed partial class Simulation
         }
     }
 
+    /// <summary>Time between two landings on a mixed runway while departures wait there.</summary>
+    const float MixedGapS = 210;
+    /// <summary>Time between two landings while someone waits to cross the runway (vacate, 2.5 NM final, crossing).</summary>
+    const float CrossGapS = 150;
+
     bool TrySpawnArrival(Aircraft? reuse, float? distNm = null)
     {
         // landing-only runways first; a mixed runway takes arrivals only when they have no gap
@@ -164,6 +169,14 @@ public sealed partial class Simulation
         if (ends.Count == 0) return false;
         var ac = reuse ?? CreateFlight(true);
         float dist = (distNm ?? SpawnDistNm + (float)Rng.NextDouble() * 0.6f) * Geo.Nm;
+        // traffic waiting for this runway: departures at a mixed runway (holding point or lined up), or aircraft that want to
+        // cross it – approach then leaves a bigger gap (EHAM 36R: BAW855 waited 8 min to cross a steady stream of landings)
+        var gapFor = new Dictionary<RunwayEnd, float>();
+        foreach (var e in ends)
+        {
+            if (e.Use == RunwayUse.Both && Traffic.Any(o => o.Rwy == e && (o.Phase == Phase.LinedUp || o.Request == Req.Departure && T - o.RequestTime > 30))) gapFor[e] = MixedGapS;
+            else if (Traffic.Any(o => o.Request == Req.Crossing && T - o.RequestTime > 60 && NextHold(o)?.Rwy == e.Rwy)) gapFor[e] = CrossGapS;
+        }
         // distance now, and time over the threshold: a jet behind a slow light aircraft closes in on final (LOWW: OEMZT,
         // a P28A, went around three times because the jets spawned behind it were still on the runway or overtook it)
         bool Gap(RunwayEnd e) => Traffic.Where(o => o.Phase == Phase.Final && o.Rwy == e).All(o =>
@@ -178,6 +191,9 @@ public sealed partial class Simulation
             // over the threshold the follower must still be (separation - 0.5 NM) behind at its approach speed – reduced
             // separation on final is 2.5 NM; pairs of equal types compress from 3.8 to about 2.9 NM and stay allowed
             float needT = (sepNm - 0.5f) * Geo.Nm / FinalGs(follow, 0, e);
+            // someone waits for this runway: the gap a take-off or a crossing fits into (LTFM 18: PGT27 waited 12 min
+            // because the landings came 105 s apart and no departure ever fitted)
+            if (gapFor.TryGetValue(e, out float gap)) needT = MathF.Max(needT, gap);
             return behind ? dt >= needT : -dt >= needT;
         });
         // after a runway change: not while traffic still uses the opposite direction (last arrivals, lined-up departures)

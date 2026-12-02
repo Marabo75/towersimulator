@@ -126,10 +126,20 @@ public static class SelfTest
                 {
                     if (!waits.TryGetValue(p.req, out var l)) waits[p.req] = l = new();
                     l.Add(sim.T - p.since);
+                    if (sim.T - p.since > 240)
+                        Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} LONGWAIT {ac.Callsign} {p.req} {sim.T - p.since:0}s since {sim.StartUtc.AddSeconds(p.since):HH:mm:ss} rwy={ac.Rwy?.Ident} S={ac.S:0}/{ac.Route?.Length:0}");
                     pending.Remove(ac);
                 }
                 if (ac.Request != Req.None && !pending.ContainsKey(ac)) pending[ac] = (ac.Request, ac.RequestTime);
             }
+        }
+        // how long each taxiing aircraft has been standing still (for the end report: a long stop is a jam, a short one normal waiting)
+        var still = new Dictionary<Aircraft, double>();
+        void TrackStill()
+        {
+            foreach (var ac in sim.Traffic)
+                if (ac.IsGround && ac.Phase is Phase.TaxiIn or Phase.TaxiOut && ac.Speed < 0.1f) still.TryAdd(ac, sim.T);
+                else still.Remove(ac);
         }
         sw.Restart();
         // --savetest MIN: save after MIN minutes, restore onto a freshly built layout, compare, and continue with the copy
@@ -156,10 +166,11 @@ public static class SelfTest
                 File.Delete(path);
                 sim2.OnCollision = sim.OnCollision;
                 sim = sim2; L = L2;
-                auto.Clear(); lastWende.Clear(); wendeTries.Clear();
+                auto.Clear(); lastWende.Clear(); wendeTries.Clear(); still.Clear();
             }
             TrackWaits();
             sim.Update(0.5f);
+            TrackStill();
             if (shiftAt >= 0 && sim.T >= shiftAt) { shiftAt = -1; sim.NewTrend(shiftDir, shiftSpd, 6); }
             if (fogAt >= 0 && sim.T >= fogAt) { fogAt = -1; sim.StartFog(400, 30); }
             if (sim.Lvp) lvpSec += 0.5;
@@ -178,7 +189,7 @@ public static class SelfTest
             // TS_TRACE=CALLSIGN,CALLSIGN prints those aircraft every 5 s
             if (trace.Length > 0 && (int)(sim.T * 2) % 10 == 0)
                 foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign)))
-                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} rwy={x.Rwy?.Ident}{(x.Phase == Phase.ReadyTaxi && x.Rwy != null && sim.PlanToRunway(x, x.Rwy) == null ? "(no route)" : "")} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}]");
+                    Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} TRACE {x.Callsign} {x.Phase} {x.Type.Icao}/r{x.Type.Radius:0} rwy={x.Rwy?.Ident}{(x.Phase == Phase.ReadyTaxi && x.Rwy != null && sim.PlanToRunway(x, x.Rwy) == null ? "(no route)" : "")} pos={x.Pos.X:0},{x.Pos.Y:0} hdg={x.Heading:0} v={x.Speed:0.0} S={x.S:0}/{x.Route?.Length:0} blk={x.Blocker?.Callsign} flow={x.FlowWaitFor?.Callsign} rev={x.Reverse} via=[{x.Route?.Via}] req={x.Request} sb={x.Standby} st={sim.StatusOf(x)} cmds=[{string.Join("|", sim.Commands(x).Select(c => c.Label))}]");
                 foreach (var x in sim.Traffic.Where(a => trace.Contains(a.Callsign) && a.Phase == Phase.LinedUp && a.Rwy != null))
                     Console.WriteLine($"   LINEUP-WHY blocker={sim.RunwayBlocker(x.Rwy!.Rwy, x)?.Callsign} assigned={sim.RunwayAssigned(x.Rwy.Rwy, x)?.Callsign} sep={(sim.DepartureSeparation(x, out double s1, out double s2) ? $"{s1:0}/{s2:0}" : "-")} dep={sim.DependentConflict(x, 50)?.Callsign} opp={sim.OppositeArrival(x.Rwy)?.Callsign} final={sim.Traffic.FirstOrDefault(o => o.Phase == Phase.Final && o.Rwy!.Rwy == x.Rwy.Rwy && o.Dist < 2.3f * Geo.Nm)?.Callsign} req={x.Request} tko={x.TakeoffClr}");
                 { var tr = sim.Traffic.Where(a => trace.Contains(a.Callsign) && a.IsGround).ToList(); if (tr.Count == 2) Console.WriteLine("   FLOW " + sim.FlowDebug(tr[0], tr[1])); }
@@ -270,6 +281,7 @@ public static class SelfTest
                                        (r != null && ArrivalEta(sim, r) < 90 + toGo);
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
                                 rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : sim.OppositeArrival(ac.Rwy) != null ? "opposite" : r != null && sim.InspectionPending(r) ? "inspection" : "";
+                            if (trace.Contains(ac.Callsign)) Console.WriteLine($"   DEP-WHY {ac.Callsign} why={why} rb={rb?.Callsign} ra={ra?.Callsign} eta={(r != null ? ArrivalEta(sim, r) : -1):0} toGo={toGo:0} dep={sim.DependentConflict(ac, 90 + (float)toGo)?.Callsign} opp={sim.OppositeArrival(ac.Rwy)?.Callsign}");
                             if (why == "") Do(sim, ac, "Startfreigabe");
                             else if (r != null && ac.Blocker == null && !sim.InspectionPending(r) && sim.CheckOf(r) == null && OnlyRollingAhead(sim, ac, r) &&
                                      ArrivalEta(sim, r) > (sim.DepartureSeparation(ac, out double ss, out double sn) ? Math.Max(0, sn - ss) : 0) + 90)
@@ -391,7 +403,7 @@ public static class SelfTest
             Console.WriteLine($"     {a.Callsign} S={a.S:0}/{a.Route?.Length:0} holds=[{holds}] cmds=[{string.Join("|", sim.Commands(a).Select(c => c.Label))}] lu={a.LineUpClr} to={a.TakeoffClr} sb={a.Standby} blk={a.Blocker?.Callsign}");
         }
         foreach (var a in sim.Traffic.Where(a => a.IsGround && a.Phase is Phase.TaxiIn or Phase.TaxiOut && a.Speed < 0.1f))
-            Console.WriteLine($"  stopped {a.Callsign} {a.Phase} {sim.StatusOf(a)} hold={a.HoldPos} S={a.S:0}/{a.Route?.Length:0}");
+            Console.WriteLine($"  stopped {a.Callsign} {a.Phase} {sim.StatusOf(a)} hold={a.HoldPos} S={a.S:0}/{a.Route?.Length:0} for={(still.TryGetValue(a, out var st0) ? sim.T - st0 : 0):0}s");
     }
 
     static void Diag(AirportLayout L)
