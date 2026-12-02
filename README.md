@@ -29,7 +29,7 @@ Mac- und Linux-Pakete enthalten die .NET-Runtime, es muss nichts weiter installi
 
 Release-Dateien bauen: `powershell -ExecutionPolicy Bypass -File installer\build-release.ps1` (braucht Inno Setup 6)
 schreibt alle Pakete nach `dist\`. Ob das Spiel auf Linux und macOS läuft, prüft der GitHub-Workflow
-„Linux & macOS“ (Selbsttest, Funkstimmen, Screenshot) bei jedem Release-Tag.
+„Linux & macOS“ (Selbsttest, Funkstimmen, Screenshot; auf macOS ohne Screenshot, weil die virtuellen Mac-Runner kein OpenGL haben) bei jedem Release-Tag.
 
 **Updates:** Beim Start fragt das Spiel bei GitHub nach dem neuesten Release (nur die öffentliche API, keine
 persönlichen Daten). Ist eine neuere Version da, erscheint unten rechts auf der Weltkarte ein Hinweis:
