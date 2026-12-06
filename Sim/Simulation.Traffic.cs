@@ -157,6 +157,9 @@ public sealed partial class Simulation
 
     /// <summary>Time between two landings on a mixed runway while departures wait there.</summary>
     const float MixedGapS = 210;
+    /// <summary>The same with two or more departures queued there (EHAM 18L, 250/10: mean departure wait 36 -> 33 s, the rest unchanged).</summary>
+    const float Gap2S = 270;
+    const float Q2M = 600;   // metres before the end of the route that count as "in the queue"
     /// <summary>Time between two landings while someone waits to cross the runway (vacate, 2.5 NM final, crossing).</summary>
     const float CrossGapS = 150;
 
@@ -174,7 +177,10 @@ public sealed partial class Simulation
         var gapFor = new Dictionary<RunwayEnd, float>();
         foreach (var e in ends)
         {
-            if (e.Use == RunwayUse.Both && Traffic.Any(o => o.Rwy == e && (o.Phase == Phase.LinedUp || o.Request == Req.Departure && T - o.RequestTime > 30))) gapFor[e] = MixedGapS;
+            bool waiting = e.Use == RunwayUse.Both && Traffic.Any(o => o.Rwy == e && (o.Phase == Phase.LinedUp || o.Request == Req.Departure && T - o.RequestTime > 30));
+            // the queue behind the first one has not called yet: count the departures standing on the last few hundred metres to this runway
+            int waitingDeps = !waiting ? 0 : Traffic.Count(o => o.Rwy == e && !o.IsArrival && (o.Phase == Phase.LinedUp || o.Phase == Phase.TaxiOut && o.Speed < 1 && o.Route != null && o.Route.Length - o.S < Q2M));
+            if (waiting) gapFor[e] = waitingDeps >= 2 ? Gap2S : MixedGapS;
             else if (Traffic.Any(o => o.Request == Req.Crossing && T - o.RequestTime > 60 && NextHold(o)?.Rwy == e.Rwy)) gapFor[e] = CrossGapS;
         }
         // distance now, and time over the threshold: a jet behind a slow light aircraft closes in on final (LOWW: OEMZT,

@@ -118,6 +118,7 @@ public static class SelfTest
         int wendeCmds = 0, giveWayCmds = 0;        var trace = (Environment.GetEnvironmentVariable("TS_TRACE") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);        // real waiting time from request to answer (Standby stops the penalty, not the wait)
         var pending = new Dictionary<Aircraft, (Req req, double since)>();
         var waits = new Dictionary<Req, List<double>>();
+        var depByRwy = new SortedDictionary<string, List<double>>();   // departure waits per runway end
         void TrackWaits()
         {
             foreach (var ac in sim.Traffic)
@@ -126,6 +127,7 @@ public static class SelfTest
                 {
                     if (!waits.TryGetValue(p.req, out var l)) waits[p.req] = l = new();
                     l.Add(sim.T - p.since);
+                    if (p.req == Req.Departure && ac.Rwy != null) { if (!depByRwy.TryGetValue(ac.Rwy.Ident, out var dl)) depByRwy[ac.Rwy.Ident] = dl = new(); dl.Add(sim.T - p.since); }
                     if (sim.T - p.since > 240)
                         Console.WriteLine($"{sim.StartUtc.AddSeconds(sim.T):HH:mm:ss} LONGWAIT {ac.Callsign} {p.req} {sim.T - p.since:0}s since {sim.StartUtc.AddSeconds(p.since):HH:mm:ss} rwy={ac.Rwy?.Ident} S={ac.S:0}/{ac.Route?.Length:0}");
                     pending.Remove(ac);
@@ -350,6 +352,7 @@ public static class SelfTest
             l.Sort();
             Console.WriteLine($"WAIT {rq,-10} n={l.Count,4} mean={l.Average(),5:0}s p90={l[(int)(l.Count * 0.9)],5:0}s max={l[^1],5:0}s");
         }
+        if (depByRwy.Count > 0) Console.WriteLine("DEPRWY " + string.Join("  ", depByRwy.Select(kv => $"{kv.Key}:n={kv.Value.Count},mean={kv.Value.Average():0}s,max={kv.Value.Max():0}s")));
         var byPhase = sim.Traffic.GroupBy(a => a.Phase).Select(g => $"{g.Key}:{g.Count()}");
         Console.WriteLine("Remaining: " + string.Join(" ", byPhase));
         var seenCycles = new HashSet<Aircraft>();
