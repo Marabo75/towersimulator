@@ -86,14 +86,14 @@ public sealed partial class TowerScreen
         var w = S2W(m);
         if (!a.IsArrival)
         {
-            // a click on an active departure runway chooses it and the nearest allowed entry
+            // a click on an active departure runway chooses it and the nearest allowed entry (intersections included where the runway left is long enough for the type)
             foreach (var e in _sim.DepEnds)
             {
                 if (!e.Rwy.OnPavement(w)) continue;
-                var entries = _sim.EntryCosts(e);
+                var entries = _sim.EntryOptions(e, a.Type);
                 if (entries.Count == 0) continue;
                 _planEnd = e;
-                _planEntry = entries.Keys.OrderBy(n => Vector2.Distance(L.Nodes[n].P, w)).First();
+                _planEntry = entries.OrderBy(n => Vector2.Distance(L.Nodes[n].P, w)).First();
                 return;
             }
         }
@@ -122,13 +122,14 @@ public sealed partial class TowerScreen
         var a = _planAc;
         if (a == null) return;
         var route = PlanRoute();
-        // allowed entries of the chosen runway as small rings to click
+        // allowed entries of the chosen runway as small rings to click, with the runway left ahead of each
         if (!a.IsArrival && _planEnd != null)
-            foreach (int n in _sim.EntryCosts(_planEnd).Keys)
+            foreach (int n in _sim.EntryOptions(_planEnd, a.Type))
             {
                 var p = W2S(L.Nodes[n].P);
                 bool chosen = _planEntry == n;
                 Raylib.DrawRing(p, chosen ? 7 : 5, chosen ? 10 : 7, 0, 360, 24, Ui.Alpha(Ui.Good, chosen ? 1f : 0.55f));
+                if (_scale > 0.3f || chosen) Ui.Text($"{_sim.ToraFrom(_planEnd, n):0} m", p.X + 11, p.Y - 7, 11, chosen ? Ui.Good : Ui.Text2, FontKind.Mono);
             }
         if (route != null)
         {
@@ -196,7 +197,7 @@ public sealed partial class TowerScreen
             Ui.TextRight($"{route.Length / 1000:0.0} km", r.X + r.Width - 16, y, 13, Ui.Text2, FontKind.Mono);
             var cross = route.Holds.Where(hh => !hh.LineUp).Select(hh => hh.Rwy.Name).Distinct().ToList();
             string info = $"{a.Via.Count} Wegpunkt(e)" + (cross.Count > 0 ? $" · kreuzt {string.Join(", ", cross)}" : " · keine Pistenkreuzung")
-                          + (!a.IsArrival && _planEntry != null ? " · Einstieg gewählt" : "");
+                          + (!a.IsArrival && _planEntry is int pe && _planEnd != null ? $" · Einstieg: {_sim.ToraFrom(_planEnd, pe):0} m Startstrecke (braucht {Simulation.RequiredTora(a.Type):0} m)" : "");
             Ui.Text(info, x, y + 20, 12, cross.Count > 0 ? Ui.Warn : Ui.Text2);
         }
         Ui.Text("Klick: Rollweg-Wegpunkt · Klick auf Startbahn: Piste + Einstieg · Rechtsklick/Rücktaste: zurück", x, r.Y + h - 24, 11, Ui.Text3);

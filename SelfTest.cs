@@ -109,7 +109,7 @@ public static class SelfTest
         var auto = new Dictionary<Aircraft, double>();
         int logged = 0;
         RadioMsg? lastMsg = null;
-        int pushCmds = 0;
+        int pushCmds = 0, condCmds = 0;
         var depWhy = new Dictionary<string, double>();
         var planStats = new Dictionary<string, int>(); var planRng = new Random(seed);   // --plantest
         var prePlanned = new Dictionary<Aircraft, int>(); var preChecked = new HashSet<Aircraft>();
@@ -165,6 +165,7 @@ public static class SelfTest
                 int diff = 0; while (diff < Math.Min(j1.Length, j3.Length) && j1[diff] == j3[diff]) diff++;
                 Console.WriteLine(j1 == j3 ? $"SAVETEST ok: {sim.Traffic.Count} aircraft, {j1.Length / 1024} KB, {new FileInfo(path).Length / 1024} KB on disk"
                     : $"SAVETEST MISMATCH at {diff}: ...{j1.Substring(Math.Max(0, diff - 80), Math.Min(160, j1.Length - Math.Max(0, diff - 80)))}\n   vs ...{j3.Substring(Math.Max(0, diff - 80), Math.Min(160, j3.Length - Math.Max(0, diff - 80)))}");
+                if (Environment.GetEnvironmentVariable("TS_SAVEKEEP") is string keep) File.Copy(path, keep, true);   // e.g. to open the state in the game (--load)
                 File.Delete(path);
                 sim2.OnCollision = sim.OnCollision;
                 sim = sim2; L = L2;
@@ -284,7 +285,12 @@ public static class SelfTest
                             string why = ac.Blocker != null ? (ac.Blocker.Request == Req.Departure ? "queue" : "blocked") :
                                 rb != null ? "rwy-" + rb.Phase : ra != null ? "assigned-" + ra.Phase : fin ? "final" : sim.DependentConflict(ac, 90 + (float)toGo) != null ? "dependent" : sim.OppositeArrival(ac.Rwy) != null ? "opposite" : r != null && sim.InspectionPending(r) ? "inspection" : "";
                             if (trace.Contains(ac.Callsign)) Console.WriteLine($"   DEP-WHY {ac.Callsign} why={why} rb={rb?.Callsign} ra={ra?.Callsign} eta={(r != null ? ArrivalEta(sim, r) : -1):0} toGo={toGo:0} dep={sim.DependentConflict(ac, 90 + (float)toGo)?.Callsign} opp={sim.OppositeArrival(ac.Rwy)?.Callsign}");
+                            // --cond: conditional line-up behind the landing traffic when the one after it leaves room for the take-off
+                            var etas = r == null ? new List<double>() : sim.Traffic.Where(o => o.Phase == Phase.Final && o.Rwy!.Rwy == r).Select(o => (double)(o.Dist / Math.Max(o.Speed, 50))).OrderBy(x => x).ToList();
+                            bool landingFirst = r != null && (sim.Traffic.Any(o => o.Phase == Phase.Landing && o.Rwy?.Rwy == r) ? etas.Count == 0 || etas[0] > 150 : etas.Count > 0 && (etas.Count == 1 || etas[1] - etas[0] > 160));
                             if (why == "") Do(sim, ac, "Startfreigabe");
+                            else if (args.Contains("--cond") && why is "final" or "rwy-Landing" && ac.Blocker == null && landingFirst && sim.Commands(ac).Any(c => c.Label.StartsWith("Line-up hinter landender")))
+                            { Do(sim, ac, "Line-up hinter landender"); condCmds++; }
                             else if (r != null && ac.Blocker == null && !sim.InspectionPending(r) && sim.CheckOf(r) == null && OnlyRollingAhead(sim, ac, r) &&
                                      ArrivalEta(sim, r) > (sim.DepartureSeparation(ac, out double ss, out double sn) ? Math.Max(0, sn - ss) : 0) + 90)
                                 Do(sim, ac, "Aufrollen und warten");   // line up behind the departure that is rolling
@@ -311,7 +317,7 @@ public static class SelfTest
                             // the issued route must pass the waypoint and end at that entry
                             var cand = L.Nodes.Where(n => n.OnRunway == null && n.StandOf == null && n.Edges.Any(ei => L.Edges[ei].Kind == EdgeKind.Taxiway) &&
                                                           System.Numerics.Vector2.Distance(n.P, ac.Pos) is var dd && dd > 300 && dd < 1500).ToList();
-                            var entries = sim.EntryCosts(ac.Rwy).Keys.ToList();
+                            var entries = sim.EntryOptions(ac.Rwy, ac.Type).ToList();   // intersections further down included
                             int? via = cand.Count > 0 ? cand[planRng.Next(cand.Count)].Id : null;
                             int? entry = entries.Count > 0 ? entries[planRng.Next(entries.Count)] : null;
                             if (via is int v) ac.Via.Add(v);
@@ -345,7 +351,7 @@ public static class SelfTest
         if (planStats.Count > 0) Console.WriteLine("PLANTEST " + string.Join("  ", planStats.Select(kv => $"{kv.Key}={kv.Value}")));
         if (args.Contains("--savefile")) { var sp = Path.Combine(SaveGame.Folder, $"{icao}_{DateTime.Now:yyyyMMdd_HHmmss}.json"); sim.ToSave(Density.High).Write(sp); Console.WriteLine("SAVED " + sp); }
         Console.WriteLine($"Sim {minutes} min in {sw.ElapsedMilliseconds} ms. Score {sim.Score}, landings {sim.Landings}, departures {sim.Departures}, go-arounds {sim.GoArounds}, incidents {sim.Incidents}");
-        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}");
+        Console.WriteLine($"Pushback commands (cancel / pull forward): {pushCmds}, turn-around commands: {wendeCmds}, give-way commands: {giveWayCmds}, conditional line-ups: {condCmds}");
         Console.WriteLine("Departure not cleared because: " + string.Join("  ", depWhy.OrderByDescending(k => k.Value).Select(k => $"{k.Key}={k.Value:0}s")));
         foreach (var (rq, l) in waits.OrderBy(k => k.Key.ToString()))
         {

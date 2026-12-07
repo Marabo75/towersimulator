@@ -62,6 +62,8 @@ public sealed class Aircraft
     public bool TaxiPlanned;
     public RunwayEnd? PlanEnd;
     public int PlanEntry = -1;
+    /// <summary>Conditional line-up: lines up as soon as this aircraft (landing or departing on our runway) has passed.</summary>
+    public Aircraft? LineUpBehind;
     public Emergency Emergency;
     public bool EmergencyStopped;
     public double StopUntil;   // MAYDAY: standing on the runway for the fire services until then (-1 once released)

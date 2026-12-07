@@ -74,7 +74,7 @@ public sealed class SaveGame
         public bool LandClr, LineUpClr, TakeoffClr, TaxiInClr, Vacated; public string? ExitReq; public string ExitRwy = ""; public int ExitIdx = -1;
         public float Dist, TdDist; public Req Request; public double RequestTime; public bool Standby; public double NextWaitPenalty, Timer;
         public bool Reminded, Handed, Collided, Aborting; public double TurnaroundAt, SpawnTime, LinedUpAt; public int VoiceSeed; public float RollStartAlong;
-        public int Blocker = -1, FlowWaitFor = -1, GiveWayFor = -1; public double BlockedSince; public bool BlockReported;
+        public int Blocker = -1, FlowWaitFor = -1, GiveWayFor = -1, LineUpBehind = -1; public double BlockedSince; public bool BlockReported;
         public double LastReroute, LastExitCheck; public bool Returning; public int AutoReroutes; public float GiveWayS; public double GiveWaySince;
         public Emergency Emergency; public bool EmergencyStopped; public double StopUntil;
         public bool TaxiPlanned; public string PlanEnd = ""; public int PlanEntry = -1;
@@ -167,7 +167,7 @@ public sealed partial class Simulation
             Via = a.Via.ToList(), LandClr = a.LandClr, LineUpClr = a.LineUpClr, TakeoffClr = a.TakeoffClr, TaxiInClr = a.TaxiInClr, Vacated = a.Vacated, ExitReq = a.ExitReq,
             Dist = a.Dist, TdDist = a.TdDist, Request = a.Request, RequestTime = a.RequestTime, Standby = a.Standby, NextWaitPenalty = a.NextWaitPenalty, Timer = a.Timer,
             Reminded = a.Reminded, Handed = a.Handed, Collided = a.Collided, Aborting = a.Aborting, TurnaroundAt = a.TurnaroundAt, SpawnTime = a.SpawnTime, LinedUpAt = a.LinedUpAt,
-            VoiceSeed = a.VoiceSeed, RollStartAlong = a.RollStartAlong, Blocker = a.Blocker?.Id ?? -1, FlowWaitFor = a.FlowWaitFor?.Id ?? -1, GiveWayFor = a.GiveWayFor?.Id ?? -1,
+            VoiceSeed = a.VoiceSeed, RollStartAlong = a.RollStartAlong, Blocker = a.Blocker?.Id ?? -1, FlowWaitFor = a.FlowWaitFor?.Id ?? -1, GiveWayFor = a.GiveWayFor?.Id ?? -1, LineUpBehind = a.LineUpBehind?.Id ?? -1,
             BlockedSince = a.BlockedSince, BlockReported = a.BlockReported, LastReroute = a.LastReroute, LastExitCheck = a.LastExitCheck, Returning = a.Returning,
             AutoReroutes = a.AutoReroutes, GiveWayS = a.GiveWayS, GiveWaySince = a.GiveWaySince,
             Emergency = a.Emergency, EmergencyStopped = a.EmergencyStopped, StopUntil = a.StopUntil,
@@ -255,6 +255,7 @@ public sealed partial class Simulation
             a.Blocker = byId.GetValueOrDefault(d.Blocker);
             a.FlowWaitFor = byId.GetValueOrDefault(d.FlowWaitFor);
             a.GiveWayFor = byId.GetValueOrDefault(d.GiveWayFor);
+            a.LineUpBehind = byId.GetValueOrDefault(d.LineUpBehind);
         }
         var reentry = g.Reentry.Select(x => (int)x[1]).ToHashSet();
         // keep the saved order (go-arounds re-enter Traffic later than their id suggests)

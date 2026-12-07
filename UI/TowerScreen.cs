@@ -1254,7 +1254,10 @@ public sealed partial class TowerScreen
     void DrawSelection(Aircraft a, float x, float y, float w, float maxY)
     {
         var side = a.IsArrival ? Ui.Accent : Ui.Good;
-        var card = new Rectangle(x - 4, y, w + 8, 160);
+        // short of room for all instructions (small window, many runways): the card shrinks to name, type and one data line
+        var cmds = _sim.Commands(a);
+        bool small = y + 170 + 46 + (CanPlan(a) ? 39 : 0) + cmds.Count * 28 > maxY;
+        var card = new Rectangle(x - 4, y, w + 8, small ? 72 : 160);
         Ui.Round(card, 8, Ui.PanelHi);
         Ui.RoundLines(card, 8, 1, Ui.Border);
         Ui.Round(new Rectangle(card.X, card.Y, card.Width, 4), 2, side);
@@ -1264,23 +1267,32 @@ public sealed partial class TowerScreen
         float bw = Ui.Measure(kind, 11, FontKind.Semi).X + 12;
         Ui.Badge(kind, x + w - bw - 4, cy + 6, side);
         cy += 32;
-        Ui.Text(Ui.Fit($"„{a.Spoken}“", w - 12, 12), x + 6, cy, 12, Ui.Text2); cy += 18;
-        Ui.Text(Ui.Fit($"{a.AirlineName} · {a.Type.Name}", w - 12, 13, FontKind.Semi), x + 6, cy, 13, Ui.Text1, FontKind.Semi); cy += 24;
-        // data grid
-        float cw = (w - 12) / 3;
-        void Cell(int col, int row, string cap, string val)
+        if (small)
         {
-            float cx = x + 6 + col * cw, yy = cy + row * 34;
-            Ui.Caption(cap, cx, yy);
-            Ui.Text(Ui.Fit(val, cw - 6, 14, FontKind.MonoBold), cx, yy + 14, 14, Ui.Text1, FontKind.MonoBold);
+            Ui.Text(Ui.Fit($"{a.Type.Name} · {(a.IsArrival ? "von" : "nach")} {(a.OtherAirport.Length > 0 ? a.OtherAirport : "?")} · {a.Rwy?.Ident ?? "–"} · {a.SpeedKt:0} kt · {a.Type.WakeLetter}",
+                w - 12, 13, FontKind.Semi), x + 6, cy, 13, Ui.Text1, FontKind.Semi);
+            y = card.Y + card.Height + 10;
         }
-        Cell(0, 0, a.IsArrival ? "Von" : "Nach", a.OtherAirport.Length > 0 ? a.OtherAirport : "unbekannt");
-        Cell(1, 0, "Piste", a.Rwy?.Ident ?? "–");
-        Cell(2, 0, "Stand", a.Stand?.Ref ?? "–");
-        Cell(0, 1, a.Airborne ? "Höhe" : "Squawk", a.Airborne ? $"{a.Alt + _sim.Apt.ElevFt:0}" : a.Squawk);
-        Cell(1, 1, "Speed", $"{a.SpeedKt:0} kt");
-        Cell(2, 1, "Wake", $"{a.Type.WakeLetter} · {a.Type.SpanM:0} m");
-        y = card.Y + card.Height + 10;
+        else
+        {
+            Ui.Text(Ui.Fit($"„{a.Spoken}“", w - 12, 12), x + 6, cy, 12, Ui.Text2); cy += 18;
+            Ui.Text(Ui.Fit($"{a.AirlineName} · {a.Type.Name}", w - 12, 13, FontKind.Semi), x + 6, cy, 13, Ui.Text1, FontKind.Semi); cy += 24;
+            // data grid
+            float cw = (w - 12) / 3;
+            void Cell(int col, int row, string cap, string val)
+            {
+                float cx = x + 6 + col * cw, yy = cy + row * 34;
+                Ui.Caption(cap, cx, yy);
+                Ui.Text(Ui.Fit(val, cw - 6, 14, FontKind.MonoBold), cx, yy + 14, 14, Ui.Text1, FontKind.MonoBold);
+            }
+            Cell(0, 0, a.IsArrival ? "Von" : "Nach", a.OtherAirport.Length > 0 ? a.OtherAirport : "unbekannt");
+            Cell(1, 0, "Piste", a.Rwy?.Ident ?? "–");
+            Cell(2, 0, "Stand", a.Stand?.Ref ?? "–");
+            Cell(0, 1, a.Airborne ? "Höhe" : "Squawk", a.Airborne ? $"{a.Alt + _sim.Apt.ElevFt:0}" : a.Squawk);
+            Cell(1, 1, "Speed", $"{a.SpeedKt:0} kt");
+            Cell(2, 1, "Wake", $"{a.Type.WakeLetter} · {a.Type.SpanM:0} m");
+            y = card.Y + card.Height + 10;
+        }
 
         // status line
         bool req = a.Request != Req.None && !a.Standby;
@@ -1292,7 +1304,6 @@ public sealed partial class TowerScreen
         Ui.Text(Ui.Fit(_sim.StatusOf(a), w - 30, 14, FontKind.Semi), sr.X + 26, sr.Y + 8, 14, stc, FontKind.Semi);
         y += 46;
 
-        var cmds = _sim.Commands(a);
         if (_plan && _planAc == a)
         {
             var pr = new Rectangle(x - 4, y, w + 8, 46);
@@ -1309,13 +1320,15 @@ public sealed partial class TowerScreen
             y += 39;
         }
         if (cmds.Count == 0) { Ui.Text("Keine Anweisung nötig.", x, y + 2, 13, Ui.Text3); y += 22; }
-        if (cmds.Count == 0) { Ui.Text("Keine Anweisung nötig.", x, y + 2, 13, Ui.Text3); y += 22; }
+        // many instructions (a departure at the holding point): smaller buttons, so that all of them stay visible
+        bool compact = cmds.Count * 39 > maxY - 34 - y;
+        float bh = compact ? 25 : 34, step = compact ? 28 : 39;
         foreach (var c in cmds)
         {
-            if (y + 34 > maxY - 34) break;
-            var br = new Rectangle(x - 4, y, w + 8, 34);
-            if (Ui.Button(br, c.Label, c.Primary, c.Danger, key: c.Key.Length > 0 ? c.Key : null, tip: c.Primary ? "Empfohlen – auch mit Enter" : null)) { c.Run(); _previewAt = 0; }
-            y += 39;
+            if (y + bh > maxY - 34) break;
+            var br = new Rectangle(x - 4, y, w + 8, bh);
+            if (Ui.Button(br, c.Label, c.Primary, c.Danger, size: compact ? 13 : 14, key: c.Key.Length > 0 ? c.Key : null, tip: c.Primary ? "Empfohlen – auch mit Enter" : null)) { c.Run(); _previewAt = 0; }
+            y += step;
         }
         if (a.IsGround && a.Phase is not (Phase.Parked or Phase.AtStand or Phase.TakeoffRoll) && y + 34 < maxY)
         {

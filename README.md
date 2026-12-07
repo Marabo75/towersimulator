@@ -84,7 +84,7 @@ dann „Tower übernehmen“ oder Enter.
 | Klick auf Flugzeug oder Flugstreifen | auswählen |
 | Tab | nächstes Flugzeug mit offener Anfrage |
 | Enter | empfohlene Anweisung (blau hervorgehoben) |
-| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende, E Ausweichen für ein entgegenkommendes Flugzeug, S Standby, A Line-up/Startfreigabe widerrufen) |
+| Buchstaben-Kürzel | Anweisung direkt (L Landefreigabe, T Startfreigabe, U Line-up, P Pushback, B Pushback abbrechen, V zurück auf Position ziehen, X Rollen, C Piste kreuzen, H Halten, R Weiterrollen, D Departure, G Durchstarten, W 180°-Wende, E Ausweichen für ein entgegenkommendes Flugzeug, S Standby, J bedingtes Line-up, A Line-up/Startfreigabe widerrufen) |
 | K | **Rollroute selbst planen** (siehe unten) |
 | Strg+Klick auf Rollweg | Wegpunkt für die Rollroute setzen (Vorschau in Magenta), Rücktaste entfernt |
 | Mausrad / Ziehen | Zoom / Verschieben |
@@ -120,10 +120,22 @@ sobald die Freigabe erteilt ist.
 **Rollroute selbst planen (K):** Statt nur die Startbahn vorzugeben, legst du den Weg fest – nach dem Pushback, für
 rollende Abflüge (solange keine Line-up-/Startfreigabe besteht) und für Ankünfte zum Stand. Klicks auf Rollwege setzen
 nummerierte Wegpunkte (der Router verbindet sie, ein Klick pro gewünschtem Rollweg genügt), ein Klick auf eine aktive
-Startbahn wählt Piste und Einstieg (die erlaubten Einstiege sind grün markiert). Die Planungsleiste zeigt die Route mit
+Startbahn wählt Piste und Einstieg. Die erlaubten Einstiege sind grün markiert, daneben steht die Startstrecke, die ab
+dort bleibt. Neben den üblichen am Pistenanfang zählt jede Rollweg-Einmündung weiter vorn, ab der die Piste für den Typ
+noch reicht (Rollstrecke bis zum Abheben plus Reserve: etwa 1 400 m für eine ATR, 2 200 m für einen A320, 3 600 m für
+eine 777). So zieht ein kleiner Jet an der Schlange am Pistenanfang vorbei. Die Planungsleiste zeigt die Route mit
 Rollwegen, Länge und zu kreuzenden Pisten; Rechtsklick oder Rücktaste nimmt den letzten Punkt zurück, Enter gibt genau
 diese Route frei, Esc bricht ab. Während des Pushbacks geplant ("after pushback, taxi …"), rollt das Flugzeug am Ende
 des Schubs direkt los, ohne sich erst rollbereit zu melden; die geplante Route ist gestrichelt zu sehen.
+
+**Bedingtes Line-up (J):** Statt am Haltepunkt zu warten, bis die Landung durch ist, gibst du die Freigabe vorab:
+„behind landing Airbus A320 on short final, runway 25R, line up and wait behind“. Angeboten wird sie für einen Abflug auf
+dem Weg zum oder am Haltepunkt, hinter dem nächsten Anflug (bis 6 NM) bzw. dem ausrollenden Flugzeug auf seiner
+Startbahn oder hinter einem Abflug, der dort aufgerollt ist oder startet. Der Pilot rollt von selbst auf, sobald dieses
+Flugzeug an seinem Einstieg vorbei ist oder die Piste verlassen hat; danach fehlt nur noch die Startfreigabe. Der
+Streifen zeigt „Line-up hinter …“, A widerruft. Startet der Anflug durch oder bricht der Abflug ab, verfällt die
+Bedingung, und der Pilot meldet sich wieder abflugbereit. Ist beim Aufrollen ein weiterer Anflug näher als 1 NM, gibt es
+die üblichen Strafpunkte. Bei LVP gibt es keine bedingten Freigaben, weil der Pilot den Verkehr sehen muss.
 
 **Notfälle** (auf der Weltkarte abschaltbar): Etwa alle 30–60 Minuten meldet ein Anflug einen Notfall. Bei **PAN PAN**
 (medizinisch) will er Vorrang bei der Landung. Bei **MAYDAY** (Triebwerksausfall) bleibt er nach der Landung auf der
@@ -239,7 +251,7 @@ dotnet run -- --selftest EDDF none 120
 Lädt den Flughafen, lässt einen einfachen automatischen Lotsen 120 Simulationsminuten lang arbeiten
 und gibt eine Statistik aus (Landungen, Abflüge, Zwischenfälle, Blockaden). `--diag` prüft das
 Rollwegnetz, `--exits` listet die Abrollwege. Ein vierter Wert setzt den Zufalls-Seed,
-`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen, `--birdstrike 10` / `--debris 10` lösen nach 10 Minuten einen Vogelschlag / eine Fremdkörpermeldung aus, `--daily --starthour 20` testet den Tagesgang ab 20 Uhr Ortszeit. Am Ende stehen die Wartezeiten je Anfrageart (`WAIT`), jede Wartezeit über 4 Minuten als `LONGWAIT`, die Abflug-Wartezeit je Piste (`DEPRWY`) und jedes stehende Flugzeug mit seiner Standzeit (`stopped … for=`). `TS_TRACE=CS1,CS2` verfolgt einzelne Flugzeuge mit Status, Befehlen und den Gründen gegen eine Startfreigabe (`DEP-WHY`).
+`--wind 250/12` legt den Wind fest (sonst 090/4). `--weather` schaltet die Winddrehung ein, `--wxshift 30 250/14` lässt nach 30 Minuten eine Front auf 250/14 drehen (der Testlotse wechselt dann die Pisten), `--fog 20` lässt nach 20 Minuten Nebel (400 m) für 30 Minuten aufziehen, `--birdstrike 10` / `--debris 10` lösen nach 10 Minuten einen Vogelschlag / eine Fremdkörpermeldung aus, `--daily --starthour 20` testet den Tagesgang ab 20 Uhr Ortszeit, mit `--cond` gibt der Testlotse bedingte Line-ups hinter landendem Verkehr, `--plantest` plant Rollrouten mit zufälligen Wegpunkten und Einstiegen, `--savetest 30` speichert nach 30 Minuten, lädt neu und vergleicht (mit `TS_SAVEKEEP=datei.json` bleibt der Spielstand liegen, zum Öffnen mit `--load`). Am Ende stehen die Wartezeiten je Anfrageart (`WAIT`), jede Wartezeit über 4 Minuten als `LONGWAIT`, die Abflug-Wartezeit je Piste (`DEPRWY`) und jedes stehende Flugzeug mit seiner Standzeit (`stopped … for=`). `TS_TRACE=CS1,CS2` verfolgt einzelne Flugzeuge mit Status, Befehlen und den Gründen gegen eine Startfreigabe (`DEP-WHY`).
 
 ## Projektstruktur
 

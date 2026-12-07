@@ -132,7 +132,8 @@ public sealed partial class Simulation
             foreach (var h in route.Holds)
             {
                 var hp = route.PointAt(h.S);
-                if (old.Holds.Any(o => o.Cleared && o.Rwy == h.Rwy && Vector2.Distance(old.PointAt(o.S), hp) < 40)) h.Cleared = true;
+                // only a clearance for a crossing still ahead or under way: one already completed does not cover crossing back there
+                if (old.Holds.Any(o => o.Cleared && o.Rwy == h.Rwy && o.EndS(old) > ac.S && Vector2.Distance(old.PointAt(o.S), hp) < 40)) h.Cleared = true;
             }
         }
         // a new way to another holding point voids a line-up / take-off clearance: otherwise the aircraft stops at the
@@ -141,6 +142,12 @@ public sealed partial class Simulation
         {
             ac.LineUpClr = ac.TakeoffClr = false;
             foreach (var h in route.Holds.Where(h => h.LineUp)) h.Requested = false;
+        }
+        // a conditional line-up survives a new way to the same runway (no new "ready" call), not a change of runway
+        if (ac.LineUpBehind != null)
+        {
+            if (ac.LineUpBehind.Rwy == ac.Rwy) foreach (var h in route.Holds.Where(h => h.LineUp)) h.Requested = true;
+            else ac.LineUpBehind = null;
         }
         ac.Route = route;
         ac.S = 0;
@@ -204,7 +211,9 @@ public sealed partial class Simulation
                     if (next != null && next.LineUp)
                     {
                         if (!ac.TakeoffClr) c.Add(new Cmd($"Startfreigabe {ac.Rwy!.Ident}", "T", () => ClearTakeoff(ac), ac.Request == Req.Departure));
-                        if (!ac.LineUpClr && !ac.TakeoffClr) c.Add(new Cmd($"Aufrollen und warten {ac.Rwy!.Ident}", "U", () => LineUp(ac)));
+                        if (!ac.LineUpClr && !ac.TakeoffClr && ac.LineUpBehind == null) c.Add(new Cmd($"Aufrollen und warten {ac.Rwy!.Ident}", "U", () => LineUp(ac)));
+                        if (ac.LineUpBehind != null) c.Add(new Cmd("Bedingtes Line-up widerrufen", "A", () => CancelConditional(ac), false, true));
+                        else if (!ac.LineUpClr && !ac.TakeoffClr) AddConditional(ac, c);
                         if (ac.Request == Req.Departure && !ac.Standby) c.Add(new Cmd("Halten vor der Piste (Standby)", "S", () => StandbyCmd(ac)));
                     }
                     else if ((ac.TakeoffClr || ac.LineUpClr) && ac.Rwy != null)
@@ -585,15 +594,10 @@ public sealed partial class Simulation
         var h = NextHold(ac);
         if (h != null && h.LineUp) h.Cleared = true;
         ac.LineUpClr = true;
+        ac.LineUpBehind = null;
         ac.ClearRequest();
-        var arr = ArrivalWithin(ac.Rwy!.Rwy, Lvp ? 2f : 1.0f);
-        var other = RunwayAssigned(ac.Rwy.Rwy, ac);
-        var through = RollingThrough(ac);
-        if (CheckOf(ac.Rwy.Rwy) is { Active: true }) Penalty(40, $"Line-up auf {ac.Rwy.Rwy.Name} während der Pistenkontrolle", ac, "Line-up auf belegte Piste");
-        else if (through != null) Penalty(40, $"Line-up vor {through.Callsign} im Startlauf", ac, "Line-up vor startendem Verkehr");
-        else if (other != null && other.Phase != Phase.TakeoffRoll) Penalty(40, $"Piste bereits an {other.Callsign} vergeben (Line-up)", ac, "Line-up auf belegte Piste");
-        else if (arr != null) Penalty(20, $"Line-up obwohl {arr.Callsign} unter {(Lvp ? 2 : 1)} NM ist", ac, "Line-up vor Anflug");
-        Atc(ac, $"runway {ac.Rwy.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
+        CheckLineUp(ac, null);
+        Atc(ac, $"runway {ac.Rwy!.Ident}, line up and wait", $"{ac.Rwy.Spoken}, line up and wait");
         Readback(ac, $"Lining up and waiting runway {ac.Rwy.Ident}", $"Line up and wait, {ac.Rwy.Spoken}");
     }
 
@@ -602,6 +606,7 @@ public sealed partial class Simulation
         var h = NextHold(ac);
         if (h != null && h.LineUp) h.Cleared = true;
         ac.TakeoffClr = true; ac.LineUpClr = true;
+        ac.LineUpBehind = null;
         ac.ClearRequest();
         var r = ac.Rwy!.Rwy;
         var blocker = Traffic.FirstOrDefault(o => o != ac && o.IsGround && (r.OnPavement(o.Pos) || (o.Phase == Phase.TakeoffRoll && o.Rwy?.Rwy == r)) &&
@@ -672,6 +677,7 @@ public sealed partial class Simulation
             Phase.ReadyTaxi => ac.Request == Req.Taxi ? "Rollbereit" : "Startet Triebwerke",
             Phase.TaxiOut => ac.HoldPos ? "Hält Position" :
                 ac.Request == Req.Crossing ? "Wartet: Pistenkreuzung" :
+                ac.LineUpBehind != null ? $"Line-up hinter {ac.LineUpBehind.Callsign}" :
                 ac.Request == Req.Departure ? $"Abflugbereit {ac.Rwy?.Ident}" :
                 ac.TakeoffClr ? "Startfreigabe" : ac.LineUpClr ? "Line-up" : $"Rollt zu {ac.Rwy?.Ident}",
             Phase.LinedUp => ac.TakeoffClr ? "Startfreigabe" : "Line-up – wartet",

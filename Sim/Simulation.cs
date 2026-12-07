@@ -316,6 +316,7 @@ public sealed partial class Simulation
         foreach (var ac in Traffic.ToList())
         {
             if (ac.Collided) { ac.Speed = 0; if (T - ac.Timer > 90) Remove(ac); continue; }
+            if (ac.LineUpBehind != null) { if (ac.Phase == Phase.TaxiOut) UpdateConditional(ac); else ac.LineUpBehind = null; }
             switch (ac.Phase)
             {
                 case Phase.Final: UpdateFinal(ac, dt); break;
@@ -1084,6 +1085,30 @@ public sealed partial class Simulation
         var res = entries.Where(kv => kv.Value <= MathF.Max(minA + 200, r.Length * 0.22f))
                          .ToDictionary(kv => kv.Key, kv => MathF.Max(0, kv.Value - minA) * 2.5f);
         if (res.Count == 0) res = entries.ToDictionary(kv => kv.Key, kv => kv.Value * 2.5f);
+        return res;
+    }
+
+    /// <summary>Runway a type needs for the take-off: the roll up to rotation at its mean acceleration, plus 30 % and 300 m.</summary>
+    public static float RequiredTora(AircraftType t)
+    {
+        float vr = t.VrKt * Geo.Kt;
+        return vr * vr / (2 * t.TakeoffAccel) * 1.3f + 300;
+    }
+
+    /// <summary>Runway left ahead of an entry node.</summary>
+    public float ToraFrom(RunwayEnd end, int node) => end.Rwy.Length - end.AlongFromStart(L.Nodes[node].P);
+
+    /// <summary>
+    /// Entries the controller may choose in the route planner: the usual ones and every intersection further down that
+    /// leaves enough runway for this type (a short-haul jet can skip the queue at the threshold).
+    /// </summary>
+    public HashSet<int> EntryOptions(RunwayEnd end, AircraftType t)
+    {
+        var res = EntryCosts(end).Keys.ToHashSet();
+        float need = RequiredTora(t);
+        foreach (int n in end.Rwy.Nodes)
+            if (L.Nodes[n].Edges.Any(e => L.Edges[e].Kind != EdgeKind.Runway) && end.AlongFromStart(L.Nodes[n].P) >= 0 && ToraFrom(end, n) >= need)
+                res.Add(n);
         return res;
     }
 
